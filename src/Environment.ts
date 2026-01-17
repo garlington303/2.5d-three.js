@@ -186,7 +186,7 @@ export class Environment {
     loader.load('/textures/Texture/TX Tileset Grass.png', (tex) => {
       try {
         const img = tex.image as HTMLImageElement;
-        const tilePx = 32; // assume 32px tiles; if different, detection below will adapt
+        const tilePx = 16; // user confirmed 16x16 tileset
         const cols = Math.max(1, Math.floor(img.width / tilePx));
         const rows = Math.max(1, Math.floor(img.height / tilePx));
 
@@ -196,34 +196,33 @@ export class Environment {
         const ctx = tmp.getContext('2d')!;
         ctx.drawImage(img, 0, 0);
 
-        // Find the tile with the strongest green channel (heuristic for grass)
+        // Randomly sample a handful of tiles and prefer the greenest among them
+        const sampleAttempts = Math.min(8, cols * rows);
         let bestScore = -Infinity;
         let bestX = 0;
         let bestY = 0;
-        const sampleSize = Math.min(tilePx, Math.floor(img.width / cols));
 
-        for (let ty = 0; ty < rows; ty++) {
-          for (let tx = 0; tx < cols; tx++) {
-            const sx = tx * tilePx;
-            const sy = ty * tilePx;
-            const data = ctx.getImageData(sx, sy, sampleSize, sampleSize).data;
-            let rSum = 0, gSum = 0, bSum = 0;
-            const pxCount = data.length / 4;
-            for (let i = 0; i < data.length; i += 4) {
-              rSum += data[i];
-              gSum += data[i + 1];
-              bSum += data[i + 2];
-            }
-            const rAvg = rSum / pxCount;
-            const gAvg = gSum / pxCount;
-            const bAvg = bSum / pxCount;
-            // Score favors green while penalizing red/blue
-            const score = gAvg - (rAvg + bAvg) * 0.5;
-            if (score > bestScore) {
-              bestScore = score;
-              bestX = tx;
-              bestY = ty;
-            }
+        for (let s = 0; s < sampleAttempts; s++) {
+          const tx = Math.floor(Math.random() * cols);
+          const ty = Math.floor(Math.random() * rows);
+          const sx = tx * tilePx;
+          const sy = ty * tilePx;
+          const imageData = ctx.getImageData(sx, sy, tilePx, tilePx).data;
+          let rSum = 0, gSum = 0, bSum = 0;
+          const pxCount = imageData.length / 4;
+          for (let i = 0; i < imageData.length; i += 4) {
+            rSum += imageData[i];
+            gSum += imageData[i + 1];
+            bSum += imageData[i + 2];
+          }
+          const rAvg = rSum / pxCount;
+          const gAvg = gSum / pxCount;
+          const bAvg = bSum / pxCount;
+          const score = gAvg - (rAvg + bAvg) * 0.5;
+          if (score > bestScore) {
+            bestScore = score;
+            bestX = tx;
+            bestY = ty;
           }
         }
 
