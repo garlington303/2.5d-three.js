@@ -1,0 +1,78 @@
+# Modular Dungeon Pit/Hole
+# Floor tile with hole in center - 64x64
+# Hole is 32x32, drops 64 units
+mtllib dungeon-materials.mtl
+
+# Outer floor ring vertices
+# Top surface corners
+v 0 16 0
+v 64 16 0
+v 64 16 64
+v 0 16 64
+# Inner hole corners (top)
+v 16 16 16
+v 48 16 16
+v 48 16 48
+v 16 16 48
+# Inner hole corners (bottom, 64 units down)
+v 16 -48 16
+v 48 -48 16
+v 48 -48 48
+v 16 -48 48
+# Bottom surface
+v 0 0 0
+v 64 0 0
+v 64 0 64
+v 0 0 64
+
+# Texture coordinates
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+vt 0.25 0.25
+vt 0.75 0.25
+vt 0.75 0.75
+vt 0.25 0.75
+vt 0 1
+
+# Normals
+vn 0 -1 0
+vn 0 1 0
+vn 1 0 0
+vn -1 0 0
+vn 0 0 1
+vn 0 0 -1
+
+o pit
+usemtl stone_floor
+
+# Top surface (with hole - 4 quads around the edge)
+# Front strip
+f 1/1/2 2/2/2 6/6/2 5/5/2
+# Right strip  
+f 2/2/2 3/3/2 7/7/2 6/6/2
+# Back strip
+f 3/3/2 4/4/2 8/8/2 7/7/2
+# Left strip
+f 4/4/2 1/1/2 5/5/2 8/8/2
+
+# Outer sides
+f 1/1/6 13/9/6 14/2/6 2/4/6
+f 2/1/3 14/9/3 15/2/3 3/4/3
+f 3/1/5 15/9/5 16/2/5 4/4/5
+f 4/1/4 16/9/4 13/2/4 1/4/4
+
+# Bottom
+f 13/1/1 16/4/1 15/3/1 14/2/1
+
+usemtl stone_dark
+
+# Pit walls (inside the hole)
+f 5/1/6 6/2/6 10/3/6 9/4/6
+f 6/1/3 7/2/3 11/3/3 10/4/3
+f 7/1/5 8/2/5 12/3/5 11/4/5
+f 8/1/4 5/2/4 9/3/4 12/4/4
+
+# Pit bottom
+f 9/1/2 10/2/2 11/3/2 12/4/2

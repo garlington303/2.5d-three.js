@@ -1,0 +1,58 @@
+# Modular Dungeon Wall - Inner Corner (L-shape)
+# Creates an inside corner for room boundaries
+# Unit size: 64x64 footprint, 96 tall
+mtllib dungeon-materials.mtl
+
+# L-shaped wall for inner corner
+# Main wall along X axis
+v 0 16 0
+v 64 16 0
+v 64 16 16
+v 0 16 16
+v 0 112 0
+v 64 112 0
+v 64 112 16
+v 0 112 16
+
+# Wall along Z axis (perpendicular)
+v 0 16 16
+v 16 16 16
+v 16 16 64
+v 0 16 64
+v 0 112 16
+v 16 112 16
+v 16 112 64
+v 0 112 64
+
+# Texture coordinates
+vt 0 0
+vt 1 0
+vt 1 1.5
+vt 0 1.5
+vt 0.25 0
+vt 0.25 1.5
+
+# Normals
+vn 0 -1 0
+vn 0 1 0
+vn 1 0 0
+vn -1 0 0
+vn 0 0 1
+vn 0 0 -1
+
+o wall_corner_inner
+usemtl stone_wall
+
+# X-axis wall faces
+f 1/1/1 4/4/1 3/3/1 2/2/1
+f 5/1/2 6/2/2 7/3/2 8/4/2
+f 1/1/6 2/2/6 6/3/6 5/4/6
+f 3/1/5 4/2/5 8/3/5 7/4/5
+f 2/1/3 3/5/3 7/6/3 6/4/3
+
+# Z-axis wall faces
+f 9/1/1 12/4/1 11/3/1 10/2/1
+f 13/1/2 14/2/2 15/3/2 16/4/2
+f 10/1/3 11/2/3 15/3/3 14/4/3
+f 12/1/4 9/2/4 13/3/4 16/4/4
+f 11/1/5 12/2/5 16/3/5 15/4/5

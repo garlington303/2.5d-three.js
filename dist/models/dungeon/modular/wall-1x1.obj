@@ -1,0 +1,53 @@
+# Modular Dungeon Wall 1x1
+# Unit size: 64 wide, 96 tall, 16 deep
+# Sits on top of floor at y=16
+mtllib dungeon-materials.mtl
+
+# Wall vertices (64 wide x 96 tall x 16 deep)
+# Bottom vertices (y=16, on floor surface)
+v 0 16 0
+v 64 16 0
+v 64 16 16
+v 0 16 16
+# Top vertices (y=112)
+v 0 112 0
+v 64 112 0
+v 64 112 16
+v 0 112 16
+
+# Texture coordinates
+vt 0 0
+vt 1 0
+vt 1 1.5
+vt 0 1.5
+vt 0.25 0
+vt 0.25 1.5
+
+# Normals
+vn 0 -1 0
+vn 0 1 0
+vn 1 0 0
+vn -1 0 0
+vn 0 0 1
+vn 0 0 -1
+
+o wall_1x1
+usemtl stone_wall
+
+# Bottom face
+f 1/1/1 4/4/1 3/3/1 2/2/1
+
+# Top face
+f 5/1/2 6/2/2 7/3/2 8/4/2
+
+# Front face (main visible side)
+f 1/1/6 2/2/6 6/3/6 5/4/6
+
+# Back face
+f 3/1/5 4/2/5 8/3/5 7/4/5
+
+# Right side
+f 2/1/3 3/5/3 7/6/3 6/4/3
+
+# Left side
+f 4/1/4 1/5/4 5/6/4 8/4/4

@@ -1,0 +1,43 @@
+# Modular Dungeon Floor Tile 2x2
+# Unit size: 128x128 units (2 tiles wide/deep)
+# Height: 16 units thick
+mtllib dungeon-materials.mtl
+
+# Floor tile vertices (128x128x16)
+v 0 0 0
+v 128 0 0
+v 128 0 128
+v 0 0 128
+v 0 16 0
+v 128 16 0
+v 128 16 128
+v 0 16 128
+
+# Texture coordinates
+vt 0 0
+vt 2 0
+vt 2 2
+vt 0 2
+
+# Normals
+vn 0 -1 0
+vn 0 1 0
+vn 1 0 0
+vn -1 0 0
+vn 0 0 1
+vn 0 0 -1
+
+o floor_2x2
+usemtl stone_floor
+
+# Bottom face
+f 1/1/1 4/4/1 3/3/1 2/2/1
+
+# Top face (walkable surface)
+f 5/1/2 6/2/2 7/3/2 8/4/2
+
+# Side faces
+f 2/1/3 3/2/3 7/3/3 6/4/3
+f 4/1/4 1/2/4 5/3/4 8/4/4
+f 3/1/5 4/2/5 8/3/5 7/4/5
+f 1/1/6 2/2/6 6/3/6 5/4/6

@@ -1,0 +1,50 @@
+# Dungeon Modular Asset Materials
+# All pieces share these materials for consistent look
+
+# Stone floor material - worn gray stone
+newmtl stone_floor
+Ka 0.1 0.1 0.1
+Kd 0.35 0.35 0.4
+Ks 0.1 0.1 0.1
+Ns 30
+d 1.0
+
+# Stone wall material - slightly darker
+newmtl stone_wall
+Ka 0.08 0.08 0.08
+Kd 0.3 0.3 0.35
+Ks 0.05 0.05 0.05
+Ns 20
+d 1.0
+
+# Dark stone for accents/trim
+newmtl stone_dark
+Ka 0.05 0.05 0.05
+Kd 0.2 0.2 0.25
+Ks 0.02 0.02 0.02
+Ns 10
+d 1.0
+
+# Wood material for doors/beams
+newmtl wood
+Ka 0.1 0.06 0.02
+Kd 0.4 0.25 0.1
+Ks 0.1 0.08 0.05
+Ns 40
+d 1.0
+
+# Metal material for handles/hinges
+newmtl metal
+Ka 0.1 0.1 0.1
+Kd 0.3 0.3 0.35
+Ks 0.5 0.5 0.5
+Ns 80
+d 1.0
+
+# Moss/organic accent
+newmtl moss
+Ka 0.02 0.05 0.02
+Kd 0.15 0.3 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1.0

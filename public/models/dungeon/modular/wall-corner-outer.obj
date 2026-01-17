@@ -1,0 +1,49 @@
+# Modular Dungeon Wall - Outer Corner
+# Creates an outside corner pillar
+# Unit size: 16x16 footprint, 96 tall
+mtllib dungeon-materials.mtl
+
+# Corner pillar vertices
+v 0 16 0
+v 16 16 0
+v 16 16 16
+v 0 16 16
+v 0 112 0
+v 16 112 0
+v 16 112 16
+v 0 112 16
+
+# Texture coordinates
+vt 0 0
+vt 0.25 0
+vt 0.25 1.5
+vt 0 1.5
+
+# Normals
+vn 0 -1 0
+vn 0 1 0
+vn 1 0 0
+vn -1 0 0
+vn 0 0 1
+vn 0 0 -1
+
+o wall_corner_outer
+usemtl stone_dark
+
+# Bottom face
+f 1/1/1 4/4/1 3/3/1 2/2/1
+
+# Top face
+f 5/1/2 6/2/2 7/3/2 8/4/2
+
+# Front face
+f 1/1/6 2/2/6 6/3/6 5/4/6
+
+# Back face
+f 3/1/5 4/2/5 8/3/5 7/4/5
+
+# Right side
+f 2/1/3 3/2/3 7/3/3 6/4/3
+
+# Left side
+f 4/1/4 1/2/4 5/3/4 8/4/4
