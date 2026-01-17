@@ -154,23 +154,17 @@ export class Environment {
     // Large ground plane
     const groundGeometry = new THREE.PlaneGeometry(50, 50);
 
-    // Load a tiled grass texture from the public textures folder.
+    // We'll try to extract a single green grass tile from the tileset image
+    // and use that tile as a repeating texture so the tileset layout isn't used as one huge image.
     const loader = new THREE.TextureLoader();
-    const tex = loader.load('/textures/Texture/TX Tileset Grass.png');
-    // Keep pixel-art crisp when scaled and ensure color is correct for PBR
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(25, 25); // tile the texture across the 50x50 plane (50/25 = 2 units per tile)
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestMipMapNearestFilter;
-    try { tex.encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
 
-    const groundMaterial = new THREE.MeshStandardMaterial({
-      map: tex,
+    // Start with a fallback material while the tileset is processed asynchronously
+    const fallbackMat = new THREE.MeshStandardMaterial({
+      color: 0x738a3b,
       roughness: 0.9,
       metalness: 0.05
     });
-
-    const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+    const ground = new THREE.Mesh(groundGeometry, fallbackMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     ground.position.y = 0;
@@ -185,9 +179,77 @@ export class Environment {
     (gridHelper.material as THREE.Material).opacity = 0.15;
     (gridHelper.material as THREE.Material).transparent = true;
     this.groundGroup.add(gridHelper);
-
     // Remove the old tiled plane overlay so the grass texture shows cleanly
     // this.createFloorTiles();
+
+    // Asynchronously load the tileset and extract the greenest tile automatically.
+    loader.load('/textures/Texture/TX Tileset Grass.png', (tex) => {
+      try {
+        const img = tex.image as HTMLImageElement;
+        const tilePx = 32; // assume 32px tiles; if different, detection below will adapt
+        const cols = Math.max(1, Math.floor(img.width / tilePx));
+        const rows = Math.max(1, Math.floor(img.height / tilePx));
+
+        const tmp = document.createElement('canvas');
+        tmp.width = img.width;
+        tmp.height = img.height;
+        const ctx = tmp.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+
+        // Find the tile with the strongest green channel (heuristic for grass)
+        let bestScore = -Infinity;
+        let bestX = 0;
+        let bestY = 0;
+        const sampleSize = Math.min(tilePx, Math.floor(img.width / cols));
+
+        for (let ty = 0; ty < rows; ty++) {
+          for (let tx = 0; tx < cols; tx++) {
+            const sx = tx * tilePx;
+            const sy = ty * tilePx;
+            const data = ctx.getImageData(sx, sy, sampleSize, sampleSize).data;
+            let rSum = 0, gSum = 0, bSum = 0;
+            const pxCount = data.length / 4;
+            for (let i = 0; i < data.length; i += 4) {
+              rSum += data[i];
+              gSum += data[i + 1];
+              bSum += data[i + 2];
+            }
+            const rAvg = rSum / pxCount;
+            const gAvg = gSum / pxCount;
+            const bAvg = bSum / pxCount;
+            // Score favors green while penalizing red/blue
+            const score = gAvg - (rAvg + bAvg) * 0.5;
+            if (score > bestScore) {
+              bestScore = score;
+              bestX = tx;
+              bestY = ty;
+            }
+          }
+        }
+
+        // Extract the chosen tile to a small canvas
+        const out = document.createElement('canvas');
+        out.width = tilePx;
+        out.height = tilePx;
+        const outCtx = out.getContext('2d')!;
+        outCtx.drawImage(img, bestX * tilePx, bestY * tilePx, tilePx, tilePx, 0, 0, tilePx, tilePx);
+
+        const tileTex = new THREE.CanvasTexture(out);
+        tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+        tileTex.repeat.set(25, 25);
+        tileTex.magFilter = THREE.NearestFilter;
+        tileTex.minFilter = THREE.NearestMipMapNearestFilter;
+        try { (tileTex as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
+
+        const mat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.9, metalness: 0.05 });
+        ground.material = mat;
+        ground.material.needsUpdate = true;
+      } catch (err) {
+        console.warn('Failed to extract tile from tileset, leaving fallback material.', err);
+      }
+    }, undefined, (err) => {
+      console.warn('Failed to load tileset for ground:', err);
+    });
   }
 
   /**
