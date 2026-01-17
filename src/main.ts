@@ -503,6 +503,9 @@ class Game {
     this.player.update(deltaTime);
     this.enemies.forEach(enemy => enemy.update(deltaTime));
     
+    // Update environment sprite billboards to face camera
+    this.environment.updateSpriteBillboards(this.dioramaCamera.camera);
+    
     // Simple enemy "AI" - slowly move toward player
     this.enemies.forEach(enemy => {
       const enemyPos = enemy.getPosition();

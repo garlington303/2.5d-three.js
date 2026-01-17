@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { loadGLB, loadOBJ } from './ModelLoader';
+import { SpriteExtractor, TX_PLANT_REGIONS, TX_PROPS_REGIONS, ExtractedSprite } from './SpriteExtractor';
 
 export class Environment {
   scene: THREE.Scene;
@@ -13,6 +14,10 @@ export class Environment {
   wallGroup: THREE.Group;
   propGroup: THREE.Group;
   levelGroup: THREE.Group;
+  
+  // Sprite extraction
+  private spriteExtractor: SpriteExtractor = new SpriteExtractor();
+  private spriteBillboards: THREE.Mesh[] = [];
   
   // Materials (reusable)
   materials: {
@@ -48,6 +53,8 @@ export class Environment {
     this.createLighting();
     // Build a simple default ground plane for play/testing
     this.createGround();
+    // Load and place sprite-based props (trees, bushes, stones, etc.)
+    this.populateSpriteProps();
     // Decorative props/walls remain optional
     // this.createWalls();
     // this.createProps();
@@ -687,5 +694,193 @@ export class Environment {
     });
     
     return meshes;
+  }
+
+  /**
+   * Populate the scene with sprite-based props extracted from TX Plant and TX Props spritesheets.
+   */
+  private async populateSpriteProps(): Promise<void> {
+    try {
+      // Extract sprites from both spritesheets
+      const plantSprites = await this.spriteExtractor.extractSprites(
+        '/textures/Texture/TX Plant.png',
+        TX_PLANT_REGIONS
+      );
+      const propSprites = await this.spriteExtractor.extractSprites(
+        '/textures/Texture/TX Props.png',
+        TX_PROPS_REGIONS
+      );
+
+      // Separate by type
+      const trees = plantSprites.filter(s => s.name.startsWith('tree_'));
+      const bushes = plantSprites.filter(s => s.name.startsWith('bush_'));
+      const grasses = plantSprites.filter(s => s.name.startsWith('grass_'));
+
+      const doors = propSprites.filter(s => s.name === 'door');
+      const crates = propSprites.filter(s => s.name.startsWith('crate_'));
+      const barrels = propSprites.filter(s => s.name === 'barrel');
+      const gravestones = propSprites.filter(s => s.name.startsWith('gravestone_'));
+      const statues = propSprites.filter(s => s.name.startsWith('statue_'));
+      const pots = propSprites.filter(s => s.name.startsWith('pot_') || s.name.startsWith('vase_'));
+      const rocks = propSprites.filter(s => s.name.startsWith('rock'));
+      const misc = propSprites.filter(s => 
+        ['signpost', 'bench', 'cross', 'well', 'stone_block'].includes(s.name)
+      );
+
+      // --- Place Trees around the perimeter ---
+      const treePositions = [
+        { x: -20, z: -18 }, { x: -15, z: -20 }, { x: -8, z: -22 },
+        { x: 5, z: -20 }, { x: 12, z: -18 }, { x: 18, z: -15 },
+        { x: 20, z: -8 }, { x: 22, z: 2 }, { x: 20, z: 10 },
+        { x: 18, z: 18 }, { x: 10, z: 20 }, { x: 0, z: 22 },
+        { x: -10, z: 20 }, { x: -18, z: 18 }, { x: -22, z: 10 },
+        { x: -20, z: 0 }, { x: -22, z: -8 },
+      ];
+      treePositions.forEach((pos, i) => {
+        const tree = trees[i % trees.length];
+        this.placeSpriteAt(tree, pos.x + (Math.random() - 0.5) * 2, pos.z + (Math.random() - 0.5) * 2, 0.06);
+      });
+
+      // --- Place Bushes scattered around ---
+      const bushPositions = [
+        { x: -12, z: -10 }, { x: -14, z: 5 }, { x: 8, z: -12 },
+        { x: 14, z: 8 }, { x: -6, z: 14 }, { x: 10, z: 14 },
+        { x: -18, z: -5 }, { x: 16, z: -10 },
+      ];
+      bushPositions.forEach((pos, i) => {
+        const bush = bushes[i % bushes.length];
+        this.placeSpriteAt(bush, pos.x + (Math.random() - 0.5), pos.z + (Math.random() - 0.5), 0.04);
+      });
+
+      // --- Place grass tufts randomly ---
+      for (let i = 0; i < 30; i++) {
+        const grass = grasses[Math.floor(Math.random() * grasses.length)];
+        const x = (Math.random() - 0.5) * 40;
+        const z = (Math.random() - 0.5) * 40;
+        this.placeSpriteAt(grass, x, z, 0.025);
+      }
+
+      // --- Place stone props (gravestones, statues) in a cluster ---
+      const stoneClusterCenter = { x: 12, z: -5 };
+      gravestones.forEach((gs, i) => {
+        const angle = (i / gravestones.length) * Math.PI * 2;
+        const radius = 2 + Math.random() * 2;
+        this.placeSpriteAt(
+          gs,
+          stoneClusterCenter.x + Math.cos(angle) * radius,
+          stoneClusterCenter.z + Math.sin(angle) * radius,
+          0.035
+        );
+      });
+
+      // Place a statue or two
+      if (statues.length > 0) {
+        this.placeSpriteAt(statues[0], stoneClusterCenter.x, stoneClusterCenter.z, 0.04);
+        if (statues.length > 1) {
+          this.placeSpriteAt(statues[1], -15, -12, 0.04);
+        }
+      }
+
+      // --- Place crates and barrels near a "camp" area ---
+      const campCenter = { x: -8, z: 8 };
+      crates.forEach((crate, i) => {
+        this.placeSpriteAt(crate, campCenter.x + i * 1.5, campCenter.z, 0.035);
+      });
+      barrels.forEach((barrel, i) => {
+        this.placeSpriteAt(barrel, campCenter.x - 1, campCenter.z + 1.5 + i, 0.035);
+      });
+
+      // --- Place pots/vases ---
+      pots.forEach((pot, i) => {
+        this.placeSpriteAt(pot, campCenter.x + 3 + i * 0.8, campCenter.z + 1, 0.03);
+      });
+
+      // --- Place a door (as if leading to something) ---
+      if (doors.length > 0) {
+        this.placeSpriteAt(doors[0], 0, -18, 0.05);
+      }
+
+      // --- Place misc props (signpost, bench, well) ---
+      misc.forEach((m, i) => {
+        const positions = [
+          { x: -5, z: -5 },
+          { x: 5, z: 5 },
+          { x: -10, z: 0 },
+          { x: 10, z: -10 },
+          { x: 0, z: 10 },
+        ];
+        const pos = positions[i % positions.length];
+        this.placeSpriteAt(m, pos.x, pos.z, 0.035);
+      });
+
+      // --- Place some rocks ---
+      rocks.forEach((rock, i) => {
+        const x = (Math.random() - 0.5) * 35;
+        const z = (Math.random() - 0.5) * 35;
+        this.placeSpriteAt(rock, x, z, 0.03);
+      });
+
+      console.log(`Placed ${this.spriteBillboards.length} sprite props in scene.`);
+    } catch (err) {
+      console.warn('Failed to populate sprite props:', err);
+    }
+  }
+
+  /**
+   * Place a single extracted sprite as a billboard mesh at the given position.
+   */
+  private placeSpriteAt(sprite: ExtractedSprite, x: number, z: number, scale: number = 0.05): void {
+    const width = sprite.width * scale;
+    const height = sprite.height * scale;
+
+    const geometry = new THREE.PlaneGeometry(width, height);
+    const material = new THREE.MeshStandardMaterial({
+      map: sprite.texture,
+      transparent: true,
+      alphaTest: 0.5,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, height / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    mesh.userData.type = 'spriteProp';
+    mesh.userData.spriteName = sprite.name;
+
+    // Add a simple shadow blob under the sprite
+    const shadowGeo = new THREE.CircleGeometry(width * 0.4, 12);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false,
+    });
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(x, 0.02, z);
+    shadow.renderOrder = -1;
+    this.propGroup.add(shadow);
+
+    this.propGroup.add(mesh);
+    this.spriteBillboards.push(mesh);
+  }
+
+  /**
+   * Update all sprite billboards to face a given camera. Call each frame.
+   */
+  updateSpriteBillboards(camera: THREE.Camera): void {
+    for (const mesh of this.spriteBillboards) {
+      // Y-axis locked billboard: only rotate around Y to face camera
+      const camPos = camera.position.clone();
+      const meshPos = mesh.position.clone();
+      camPos.y = 0;
+      meshPos.y = 0;
+      const dir = camPos.sub(meshPos).normalize();
+      const angle = Math.atan2(dir.x, dir.z);
+      mesh.rotation.y = angle;
+    }
   }
 }
