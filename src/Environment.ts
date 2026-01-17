@@ -182,69 +182,68 @@ export class Environment {
     // Remove the old tiled plane overlay so the grass texture shows cleanly
     // this.createFloorTiles();
 
-    // Asynchronously load the tileset and extract the greenest tile automatically.
+    // Asynchronously load the tileset and assemble a larger procedurally-generated
+    // ground texture by sampling random 16×16 tiles from the image.
     loader.load('/textures/Texture/TX Tileset Grass.png', (tex) => {
       try {
         const img = tex.image as HTMLImageElement;
-        const tilePx = 16; // user confirmed 16x16 tileset
+        const tilePx = 16; // tiles are 16×16 px
         const cols = Math.max(1, Math.floor(img.width / tilePx));
         const rows = Math.max(1, Math.floor(img.height / tilePx));
 
-        const tmp = document.createElement('canvas');
-        tmp.width = img.width;
-        tmp.height = img.height;
-        const ctx = tmp.getContext('2d')!;
-        ctx.drawImage(img, 0, 0);
+        // Determine how many tiles we want across the ground plane
+        const groundSize = 50; // world units (matches plane size)
+        const tileWorldSize = 2; // world units per tile (tweakable)
+        const tilesX = Math.max(4, Math.ceil(groundSize / tileWorldSize));
+        const tilesY = tilesX; // square grid
 
-        // Randomly sample a handful of tiles and prefer the greenest among them
-        const sampleAttempts = Math.min(8, cols * rows);
-        let bestScore = -Infinity;
-        let bestX = 0;
-        let bestY = 0;
+        // Source canvas for sampling tiles
+        const src = document.createElement('canvas');
+        src.width = img.width;
+        src.height = img.height;
+        const sctx = src.getContext('2d')!;
+        sctx.drawImage(img, 0, 0);
 
-        for (let s = 0; s < sampleAttempts; s++) {
-          const tx = Math.floor(Math.random() * cols);
-          const ty = Math.floor(Math.random() * rows);
-          const sx = tx * tilePx;
-          const sy = ty * tilePx;
-          const imageData = ctx.getImageData(sx, sy, tilePx, tilePx).data;
-          let rSum = 0, gSum = 0, bSum = 0;
-          const pxCount = imageData.length / 4;
-          for (let i = 0; i < imageData.length; i += 4) {
-            rSum += imageData[i];
-            gSum += imageData[i + 1];
-            bSum += imageData[i + 2];
-          }
-          const rAvg = rSum / pxCount;
-          const gAvg = gSum / pxCount;
-          const bAvg = bSum / pxCount;
-          const score = gAvg - (rAvg + bAvg) * 0.5;
-          if (score > bestScore) {
-            bestScore = score;
-            bestX = tx;
-            bestY = ty;
+        // Output canvas that will be used as a texture for the ground
+        const out = document.createElement('canvas');
+        out.width = tilesX * tilePx;
+        out.height = tilesY * tilePx;
+        const octx = out.getContext('2d')!;
+
+        // Fill the output by randomly sampling tiles from the tileset.
+        for (let y = 0; y < tilesY; y++) {
+          for (let x = 0; x < tilesX; x++) {
+            const tx = Math.floor(Math.random() * cols);
+            const ty = Math.floor(Math.random() * rows);
+            octx.drawImage(
+              img,
+              tx * tilePx,
+              ty * tilePx,
+              tilePx,
+              tilePx,
+              x * tilePx,
+              y * tilePx,
+              tilePx,
+              tilePx
+            );
           }
         }
 
-        // Extract the chosen tile to a small canvas
-        const out = document.createElement('canvas');
-        out.width = tilePx;
-        out.height = tilePx;
-        const outCtx = out.getContext('2d')!;
-        outCtx.drawImage(img, bestX * tilePx, bestY * tilePx, tilePx, tilePx, 0, 0, tilePx, tilePx);
+        // Create the texture from the assembled canvas
+        const assembled = new THREE.CanvasTexture(out);
+        assembled.wrapS = assembled.wrapT = THREE.RepeatWrapping;
+        // We match the tiling to the plane by keeping texture repeat at 1, since
+        // the canvas already represents the tiled ground.
+        assembled.repeat.set(1, 1);
+        assembled.magFilter = THREE.NearestFilter;
+        assembled.minFilter = THREE.NearestMipMapNearestFilter;
+        try { (assembled as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
 
-        const tileTex = new THREE.CanvasTexture(out);
-        tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
-        tileTex.repeat.set(25, 25);
-        tileTex.magFilter = THREE.NearestFilter;
-        tileTex.minFilter = THREE.NearestMipMapNearestFilter;
-        try { (tileTex as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
-
-        const mat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.9, metalness: 0.05 });
+        const mat = new THREE.MeshStandardMaterial({ map: assembled, roughness: 0.92, metalness: 0.03 });
         ground.material = mat;
         ground.material.needsUpdate = true;
       } catch (err) {
-        console.warn('Failed to extract tile from tileset, leaving fallback material.', err);
+        console.warn('Failed to assemble random ground from tileset, leaving fallback material.', err);
       }
     }, undefined, (err) => {
       console.warn('Failed to load tileset for ground:', err);
