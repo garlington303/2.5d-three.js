@@ -115,7 +115,7 @@ class Game {
     // Environment
     this.environment = new Environment(this.scene);
 
-    // Audio listener + background music
+    // Audio listener + background music (defer play until user gesture if needed)
     try {
       const listener = new THREE.AudioListener();
       this.dioramaCamera.camera.add(listener);
@@ -126,10 +126,30 @@ class Game {
           bg.setBuffer(buffer);
           bg.setLoop(true);
           bg.setVolume(0.45);
-          bg.play();
           this.bgMusic = bg;
+
+          // If AudioContext is already running, play immediately. Otherwise wait for user gesture.
+          const ctx = (listener as any).context as AudioContext;
+          const tryPlay = () => {
+            if (ctx && ctx.state === 'suspended') {
+              // resume on first user interaction
+              const resumeHandler = () => {
+                ctx.resume().then(() => {
+                  try { if (!bg.isPlaying) bg.play(); } catch (e) { console.warn('Play failed after resume', e); }
+                }).catch((err) => console.warn('AudioContext resume failed:', err));
+                window.removeEventListener('pointerdown', resumeHandler);
+                window.removeEventListener('keydown', resumeHandler);
+              };
+              window.addEventListener('pointerdown', resumeHandler, { once: true });
+              window.addEventListener('keydown', resumeHandler, { once: true });
+            } else {
+              try { bg.play(); } catch (e) { console.warn('bg.play() failed:', e); }
+            }
+          };
+
+          tryPlay();
         } catch (err) {
-          console.warn('Failed to play background music:', err);
+          console.warn('Failed to prepare background music:', err);
         }
       }, undefined, (err) => {
         console.warn('Failed to load background music:', err);
