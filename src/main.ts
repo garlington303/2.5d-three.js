@@ -778,8 +778,24 @@ class Game {
     if (this.levelEditor.isActive()) {
       this.renderer.render(this.scene, this.levelEditor.getActiveCamera());
     } else {
-      // Render with post-processing using game camera
+      // Render with post-processing using game camera but exclude sprite layer (1)
+      // to avoid DOF/bokeh artifacts around sprite alpha edges. We'll render
+      // the scene (layer 0) through the composer, then overlay sprites (layer 1)
+      // without post-processing.
+
+      // Ensure camera renders only layer 0 for composer passes
+      this.dioramaCamera.camera.layers.set(0);
       this.composer.render();
+
+      // Now render sprite layer on top without post-processing
+      this.dioramaCamera.camera.layers.set(1);
+      const prevAutoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false; // keep composer result
+      this.renderer.render(this.scene, this.dioramaCamera.camera);
+      this.renderer.autoClear = prevAutoClear;
+
+      // Reset camera layer to 0 for next frame
+      this.dioramaCamera.camera.layers.set(0);
     }
   };
 

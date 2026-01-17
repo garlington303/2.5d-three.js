@@ -864,6 +864,11 @@ export class Environment {
     shadow.renderOrder = -1;
     this.propGroup.add(shadow);
 
+    // Put sprite and its shadow onto a dedicated sprite layer so post-processing
+    // effects that rely on scene depth (like Bokeh/DOF) can be skipped.
+    mesh.layers.set(1);
+    shadow.layers.set(1);
+
     this.propGroup.add(mesh);
     this.spriteBillboards.push(mesh);
   }
