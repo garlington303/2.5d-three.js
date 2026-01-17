@@ -153,7 +153,24 @@ export class Environment {
   private createGround(): void {
     // Large ground plane
     const groundGeometry = new THREE.PlaneGeometry(50, 50);
-    const ground = new THREE.Mesh(groundGeometry, this.materials.floor);
+
+    // Load a tiled grass texture from the public textures folder.
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load('/textures/Texture/TX Tileset Grass.png');
+    // Keep pixel-art crisp when scaled and ensure color is correct for PBR
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(25, 25); // tile the texture across the 50x50 plane (50/25 = 2 units per tile)
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestMipMapNearestFilter;
+    try { tex.encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
+
+    const groundMaterial = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.9,
+      metalness: 0.05
+    });
+
+    const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     ground.position.y = 0;
@@ -161,17 +178,16 @@ export class Environment {
     ground.userData.isLevelGeometry = true;
     ground.userData.type = 'ground';
     this.levelGroup.add(ground);
-    
-    // Grid overlay for visual reference
-    const gridHelper = new THREE.GridHelper(50, 25, 0x555577, 0x444466);
+
+    // Grid overlay for visual reference (kept subtle)
+    const gridHelper = new THREE.GridHelper(50, 25, 0x2a4a2a, 0x243824);
     gridHelper.position.y = 0.01;
-    (gridHelper.material as THREE.Material).opacity = 0.3;
+    (gridHelper.material as THREE.Material).opacity = 0.15;
     (gridHelper.material as THREE.Material).transparent = true;
-    // Keep visual helper separate for editing/debugging
     this.groundGroup.add(gridHelper);
-    
-    // Optional: Add some floor tiles for visual variety
-    this.createFloorTiles();
+
+    // Remove the old tiled plane overlay so the grass texture shows cleanly
+    // this.createFloorTiles();
   }
 
   /**
