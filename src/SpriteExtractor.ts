@@ -189,28 +189,28 @@ export class SpriteExtractor {
 
 // Pre-defined sprite regions for TX Plant.png (based on visual inspection)
 export const TX_PLANT_REGIONS: SpriteRegion[] = [
-  // Large trees (top row)
-  { name: 'tree_large_1', x: 0, y: 0, width: 96, height: 128 },
-  { name: 'tree_large_2', x: 128, y: 0, width: 96, height: 128 },
-  { name: 'tree_large_3', x: 256, y: 0, width: 80, height: 112 },
+  // Large trees (top row) - corrected bounds to capture full sprites
+  { name: 'tree_large_1', x: 32, y: 0, width: 80, height: 112 },
+  { name: 'tree_large_2', x: 144, y: 0, width: 80, height: 112 },
+  { name: 'tree_large_3', x: 272, y: 0, width: 64, height: 112 },
 
   // Bushes (middle row, below trees)
-  { name: 'bush_1', x: 0, y: 144, width: 32, height: 32 },
-  { name: 'bush_2', x: 48, y: 144, width: 48, height: 32 },
-  { name: 'bush_3', x: 112, y: 144, width: 48, height: 32 },
-  { name: 'bush_4', x: 176, y: 144, width: 48, height: 32 },
-  { name: 'bush_5', x: 240, y: 144, width: 48, height: 32 },
-  { name: 'bush_6', x: 304, y: 144, width: 32, height: 32 },
+  { name: 'bush_1', x: 32, y: 128, width: 32, height: 24 },
+  { name: 'bush_2', x: 80, y: 128, width: 48, height: 24 },
+  { name: 'bush_3', x: 144, y: 128, width: 48, height: 24 },
+  { name: 'bush_4', x: 208, y: 128, width: 48, height: 24 },
+  { name: 'bush_5', x: 272, y: 128, width: 48, height: 24 },
+  { name: 'bush_6', x: 336, y: 128, width: 32, height: 24 },
 
-  // Small grass tufts (bottom 4x4 grid, each ~16x16)
-  { name: 'grass_1', x: 0, y: 352, width: 16, height: 16 },
-  { name: 'grass_2', x: 32, y: 352, width: 16, height: 16 },
-  { name: 'grass_3', x: 64, y: 352, width: 16, height: 16 },
-  { name: 'grass_4', x: 96, y: 352, width: 16, height: 16 },
-  { name: 'grass_5', x: 0, y: 384, width: 16, height: 16 },
-  { name: 'grass_6', x: 32, y: 384, width: 16, height: 16 },
-  { name: 'grass_7', x: 64, y: 384, width: 16, height: 16 },
-  { name: 'grass_8', x: 96, y: 384, width: 16, height: 16 },
+  // Small grass tufts (bottom area, 4x4 grid of 16x16 sprites)
+  { name: 'grass_1', x: 0, y: 336, width: 16, height: 16 },
+  { name: 'grass_2', x: 32, y: 336, width: 16, height: 16 },
+  { name: 'grass_3', x: 64, y: 336, width: 16, height: 16 },
+  { name: 'grass_4', x: 96, y: 336, width: 16, height: 16 },
+  { name: 'grass_5', x: 0, y: 368, width: 16, height: 16 },
+  { name: 'grass_6', x: 32, y: 368, width: 16, height: 16 },
+  { name: 'grass_7', x: 64, y: 368, width: 16, height: 16 },
+  { name: 'grass_8', x: 96, y: 368, width: 16, height: 16 },
 ];
 
 // Pre-defined sprite regions for TX Props.png (based on visual inspection)
