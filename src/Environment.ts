@@ -837,7 +837,7 @@ export class Environment {
     const material = new THREE.MeshStandardMaterial({
       map: sprite.texture,
       transparent: true,
-      alphaTest: 0.5,
+      alphaTest: 0.1,
       side: THREE.DoubleSide,
       roughness: 0.9,
       metalness: 0.0,

@@ -51,18 +51,21 @@ export class SpriteExtractor {
    * Extract a single sprite region from an image and return a Three.js texture.
    */
   extractRegion(img: HTMLImageElement, region: SpriteRegion): ExtractedSprite {
+    // Add a small transparent padding to avoid accidental cropping of anti-aliased edges
+    const pad = 4;
     const canvas = document.createElement('canvas');
-    canvas.width = region.width;
-    canvas.height = region.height;
+    canvas.width = region.width + pad * 2;
+    canvas.height = region.height + pad * 2;
     const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(
       img,
       region.x,
       region.y,
       region.width,
       region.height,
-      0,
-      0,
+      pad,
+      pad,
       region.width,
       region.height
     );
@@ -77,8 +80,8 @@ export class SpriteExtractor {
     return {
       name: region.name,
       texture,
-      width: region.width,
-      height: region.height,
+      width: region.width + pad * 2,
+      height: region.height + pad * 2,
     };
   }
 
