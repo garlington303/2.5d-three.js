@@ -63,6 +63,9 @@ class Game {
   dashParticles: THREE.Points | null = null;
   dashParticleVelocities: THREE.Vector3[] = [];
 
+  // Audio
+  bgMusic: THREE.Audio | null = null;
+
   // Physics
   playerVelocityY = 0;
   gravity = -25;
@@ -111,6 +114,29 @@ class Game {
     
     // Environment
     this.environment = new Environment(this.scene);
+
+    // Audio listener + background music
+    try {
+      const listener = new THREE.AudioListener();
+      this.dioramaCamera.camera.add(listener);
+      const bg = new THREE.Audio(listener);
+      const audioLoader = new THREE.AudioLoader();
+      audioLoader.load('/sounds/music/theme1.wav', (buffer) => {
+        try {
+          bg.setBuffer(buffer);
+          bg.setLoop(true);
+          bg.setVolume(0.45);
+          bg.play();
+          this.bgMusic = bg;
+        } catch (err) {
+          console.warn('Failed to play background music:', err);
+        }
+      }, undefined, (err) => {
+        console.warn('Failed to load background music:', err);
+      });
+    } catch (e) {
+      console.warn('Audio system not available:', e);
+    }
 
     // Using a simple default ground plane for now (procedural generator disabled)
     // Ensure level colliders reference any ground geometry created in the environment
