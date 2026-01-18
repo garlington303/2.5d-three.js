@@ -80,7 +80,7 @@ export class DungeonGenerator {
     if (!src) return null;
     // Deep-ish clone: clone children but give each mesh its own geometry/material copy
     const cloned = src.clone(true) as THREE.Group;
-    cloned.traverse((n: any, idx) => {
+    cloned.traverse((n: any) => {
       if (n.isMesh) {
         try {
           n.geometry = n.geometry ? n.geometry.clone() : n.geometry;

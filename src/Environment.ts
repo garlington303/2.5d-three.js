@@ -6,7 +6,6 @@
 
 import * as THREE from 'three';
 import { loadGLB, loadOBJ } from './ModelLoader';
-import { SpriteExtractor, TX_PLANT_REGIONS, TX_PROPS_REGIONS, ExtractedSprite } from './SpriteExtractor';
 
 export class Environment {
   scene: THREE.Scene;
@@ -15,8 +14,7 @@ export class Environment {
   propGroup: THREE.Group;
   levelGroup: THREE.Group;
   
-  // Sprite extraction
-  private spriteExtractor: SpriteExtractor = new SpriteExtractor();
+  // Sprite billboards (tree/frame sprites)
   private spriteBillboards: THREE.Mesh[] = [];
   
   // Materials (reusable)
@@ -53,7 +51,7 @@ export class Environment {
     this.createLighting();
     // Build a simple default ground plane for play/testing
     this.createGround();
-    // Load and place sprite-based props (trees, bushes, stones, etc.)
+    // Load and place sprite-based props (trees from individual frames)
     this.populateSpriteProps();
     // Decorative props/walls remain optional
     // this.createWalls();
@@ -67,18 +65,18 @@ export class Environment {
     return {
       floor: new THREE.MeshStandardMaterial({
         color: 0x3d3d5c,
-        roughness: 0.9,
-        metalness: 0.1
+        roughness: 1.0,
+        metalness: 0.0
       }),
       wall: new THREE.MeshStandardMaterial({
         color: 0x4a4a6a,
-        roughness: 0.8,
-        metalness: 0.05
+        roughness: 1.0,
+        metalness: 0.0
       }),
       wallTop: new THREE.MeshStandardMaterial({
         color: 0x5a5a7a,
-        roughness: 0.7,
-        metalness: 0.1
+        roughness: 1.0,
+        metalness: 0.0
       })
     };
   }
@@ -88,11 +86,11 @@ export class Environment {
    */
   private createLighting(): void {
     // Ambient light - stronger fill to brighten generated dungeons
-    const ambient = new THREE.AmbientLight(0xffffff, 1.8);
+    const ambient = new THREE.AmbientLight(0xffffff, 1.5);
     this.scene.add(ambient);
 
     // Main directional light - sun/key light (warmer)
-    const mainLight = new THREE.DirectionalLight(0xfff1dd, 2.4);
+    const mainLight = new THREE.DirectionalLight(0xfff1dd, 1.6);
     mainLight.position.set(12, 24, 10);
     mainLight.castShadow = true;
     mainLight.shadow.mapSize.width = 2048;
@@ -107,21 +105,21 @@ export class Environment {
     this.scene.add(mainLight);
     
     // Fill light - soft cool fill from opposite side (increase to brighten)
-    const fillLight = new THREE.DirectionalLight(0x99aaff, 1.2);
+    const fillLight = new THREE.DirectionalLight(0x99aaff, 0.7);
     fillLight.position.set(-18, 18, -12);
     this.scene.add(fillLight);
     
     // Rim light - subtle back rim
-    const rimLight = new THREE.DirectionalLight(0xffffee, 0.5);
+    const rimLight = new THREE.DirectionalLight(0xffffee, 0.35);
     rimLight.position.set(0, 6, -15);
     this.scene.add(rimLight);
     
     // Hemisphere light - sky/ground color gradient
-    const hemiLight = new THREE.HemisphereLight(0x9999cc, 0x666655, 0.5);
+    const hemiLight = new THREE.HemisphereLight(0x9999cc, 0x666655, 0.45);
     this.scene.add(hemiLight);
 
     // Sun (warm directional light) - extra warmth and fill for distant lighting
-    const sun = new THREE.DirectionalLight(0xfff1b5, 1.6);
+    const sun = new THREE.DirectionalLight(0xfff1b5, 0.9);
     sun.position.set(30, 50, -40);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -137,21 +135,12 @@ export class Environment {
     this.scene.add(sun);
 
     // Small warm fill near scene center to reduce harsh drop shadows at spawn
-    const centerWarm = new THREE.PointLight(0xffcc88, 1.0, 60, 2);
+    const centerWarm = new THREE.PointLight(0xffcc88, 0.6, 60, 2);
     centerWarm.position.set(0, 6, 0);
     centerWarm.castShadow = true;
     centerWarm.shadow.mapSize.width = 1024;
     centerWarm.shadow.mapSize.height = 1024;
     this.scene.add(centerWarm);
-
-    // Simple visual sun mesh placed far away (non-shadow-casting)
-    const sunGeo = new THREE.SphereGeometry(3, 16, 16);
-    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff1b5 });
-    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-    sunMesh.position.copy(sun.position);
-    sunMesh.userData.isDecor = true;
-    sunMesh.renderOrder = 999; // render last
-    this.scene.add(sunMesh);
   }
 
   /**
@@ -168,8 +157,8 @@ export class Environment {
     // Start with a fallback material while the tileset is processed asynchronously
     const fallbackMat = new THREE.MeshStandardMaterial({
       color: 0x738a3b,
-      roughness: 0.9,
-      metalness: 0.05
+      roughness: 1.0,
+      metalness: 0.0
     });
     const ground = new THREE.Mesh(groundGeometry, fallbackMat);
     ground.rotation.x = -Math.PI / 2;
@@ -246,7 +235,7 @@ export class Environment {
         assembled.minFilter = THREE.NearestMipMapNearestFilter;
         try { (assembled as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
 
-        const mat = new THREE.MeshStandardMaterial({ map: assembled, roughness: 0.92, metalness: 0.03 });
+        const mat = new THREE.MeshStandardMaterial({ map: assembled, roughness: 1.0, metalness: 0.0 });
         ground.material = mat;
         ground.material.needsUpdate = true;
       } catch (err) {
@@ -264,8 +253,8 @@ export class Environment {
     const tileGeometry = new THREE.PlaneGeometry(2, 2);
     const tileMaterial = new THREE.MeshStandardMaterial({
       color: 0x4a4a6a,
-      roughness: 0.85,
-      metalness: 0.05
+      roughness: 1.0,
+      metalness: 0.0
     });
     
     // Create alternating tile pattern
@@ -334,17 +323,38 @@ export class Environment {
   }
 
   /**
+   * Clear all props
+   */
+  clearProps(): void {
+    // Dispose of geometries, materials and textures for props
+    while (this.propGroup.children.length > 0) {
+      const child = this.propGroup.children[0] as any;
+      this.propGroup.remove(child);
+      try {
+        if (child.geometry) {
+          child.geometry.dispose();
+        }
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const m of mats) {
+            try {
+              if (m.map) m.map.dispose();
+            } catch (e) { /* ignore */ }
+            try { m.dispose(); } catch (e) { /* ignore */ }
+          }
+        }
+      } catch (e) {
+        // ignore disposal errors
+      }
+    }
+    // Clear sprite billboard references
+    this.spriteBillboards.length = 0;
+  }
+
+  /**
    * Create decorative props
    */
   private createProps(): void {
-    // Pillars
-    this.createPillar(-8, -8);
-    this.createPillar(8, -8);
-    this.createPillar(-8, 8);
-    this.createPillar(8, 8);
-    
-    // Some crates/boxes — replace two placeholders with Dungeon chests if available
-    // Chest at near room center
     this.addStaticModel('/models/dungeon/Dungeon-Chest.glb', 3, 7, 1).catch(() => this.addStaticModel('/models/crate.glb', 3, 7, 1).catch(() => this.createCrate(3, 7)));
     // Secondary crate remains (fallback to old crate)
     this.addStaticModel('/models/crate.glb', 4, 7.5, 1).catch(() => this.createCrate(4, 7.5));
@@ -662,18 +672,7 @@ export class Environment {
     }
   }
 
-  /**
-   * Clear all props
-   */
-  clearProps(): void {
-    while (this.propGroup.children.length > 0) {
-      const child = this.propGroup.children[0];
-      this.propGroup.remove(child);
-      if ((child as THREE.Mesh).geometry) {
-        (child as THREE.Mesh).geometry.dispose();
-      }
-    }
-  }
+
 
   /**
    * Get all collision meshes
@@ -697,147 +696,130 @@ export class Environment {
   }
 
   /**
-   * Populate the scene with sprite-based props extracted from TX Plant and TX Props spritesheets.
+   * Populate the scene with individual tree-frame images found in the
+   * public/textures/Texture/Extra/tree sprites/ folder. This clears previous
+   * props and scatters tree billboards randomly across the ground.
    */
   private async populateSpriteProps(): Promise<void> {
     try {
-      // Extract sprites from both spritesheets
-      const plantSprites = await this.spriteExtractor.extractSprites(
-        '/textures/Texture/TX Plant.png',
-        TX_PLANT_REGIONS
-      );
-      const propSprites = await this.spriteExtractor.extractSprites(
-        '/textures/Texture/TX Props.png',
-        TX_PROPS_REGIONS
-      );
+      // Remove any existing props first
+      this.clearProps();
 
-      // Separate by type
-      const trees = plantSprites.filter(s => s.name.startsWith('tree_'));
-      const bushes = plantSprites.filter(s => s.name.startsWith('bush_'));
-      const grasses = plantSprites.filter(s => s.name.startsWith('grass_'));
-
-      const doors = propSprites.filter(s => s.name === 'door');
-      const crates = propSprites.filter(s => s.name.startsWith('crate_'));
-      const barrels = propSprites.filter(s => s.name === 'barrel');
-      const gravestones = propSprites.filter(s => s.name.startsWith('gravestone_'));
-      const statues = propSprites.filter(s => s.name.startsWith('statue_'));
-      const pots = propSprites.filter(s => s.name.startsWith('pot_') || s.name.startsWith('vase_'));
-      const rocks = propSprites.filter(s => s.name.startsWith('rock'));
-      const misc = propSprites.filter(s => 
-        ['signpost', 'bench', 'cross', 'well', 'stone_block'].includes(s.name)
-      );
-
-      // --- Place Trees around the perimeter ---
-      const treePositions = [
-        { x: -20, z: -18 }, { x: -15, z: -20 }, { x: -8, z: -22 },
-        { x: 5, z: -20 }, { x: 12, z: -18 }, { x: 18, z: -15 },
-        { x: 20, z: -8 }, { x: 22, z: 2 }, { x: 20, z: 10 },
-        { x: 18, z: 18 }, { x: 10, z: 20 }, { x: 0, z: 22 },
-        { x: -10, z: 20 }, { x: -18, z: 18 }, { x: -22, z: 10 },
-        { x: -20, z: 0 }, { x: -22, z: -8 },
-      ];
-      treePositions.forEach((pos, i) => {
-        const tree = trees[i % trees.length];
-        this.placeSpriteAt(tree, pos.x + (Math.random() - 0.5) * 2, pos.z + (Math.random() - 0.5) * 2, 0.06);
-      });
-
-      // --- Place Bushes scattered around ---
-      const bushPositions = [
-        { x: -12, z: -10 }, { x: -14, z: 5 }, { x: 8, z: -12 },
-        { x: 14, z: 8 }, { x: -6, z: 14 }, { x: 10, z: 14 },
-        { x: -18, z: -5 }, { x: 16, z: -10 },
-      ];
-      bushPositions.forEach((pos, i) => {
-        const bush = bushes[i % bushes.length];
-        this.placeSpriteAt(bush, pos.x + (Math.random() - 0.5), pos.z + (Math.random() - 0.5), 0.04);
-      });
-
-      // --- Place grass tufts randomly ---
-      for (let i = 0; i < 30; i++) {
-        const grass = grasses[Math.floor(Math.random() * grasses.length)];
-        const x = (Math.random() - 0.5) * 40;
-        const z = (Math.random() - 0.5) * 40;
-        this.placeSpriteAt(grass, x, z, 0.025);
+      // Discover tree frame image URLs.
+      const frameUrls = await this.discoverTreeFrameUrls();
+      if (frameUrls.length === 0) {
+        console.warn('No tree frames discovered; skipping sprite prop population.');
+        return;
       }
 
-      // --- Place stone props (gravestones, statues) in a cluster ---
-      const stoneClusterCenter = { x: 12, z: -5 };
-      gravestones.forEach((gs, i) => {
-        const angle = (i / gravestones.length) * Math.PI * 2;
-        const radius = 2 + Math.random() * 2;
-        this.placeSpriteAt(
-          gs,
-          stoneClusterCenter.x + Math.cos(angle) * radius,
-          stoneClusterCenter.z + Math.sin(angle) * radius,
-          0.035
-        );
-      });
-
-      // Place a statue or two
-      if (statues.length > 0) {
-        this.placeSpriteAt(statues[0], stoneClusterCenter.x, stoneClusterCenter.z, 0.04);
-        if (statues.length > 1) {
-          this.placeSpriteAt(statues[1], -15, -12, 0.04);
+      // Load textures for discovered frames (load lazily while placing)
+      const desiredCount = 40; // how many tree props to spawn
+      for (let i = 0; i < desiredCount; i++) {
+        const url = frameUrls[Math.floor(Math.random() * frameUrls.length)];
+        try {
+          const tex = await this.loadTexture(url);
+          // Random world position inside a roughly 40x40 area
+          const x = (Math.random() - 0.5) * 40;
+          const z = (Math.random() - 0.5) * 40;
+          let scale = 0.06 + Math.random() * 0.04; // vary sizes a bit
+          // Reduce tree sprite scale by 25% to better match scene
+          scale *= 0.75;
+          this.placeTextureAt(tex, x, z, scale, url);
+        } catch (e) {
+          // Skip failed textures
+          console.warn('Failed to load tree frame:', url, e);
         }
       }
 
-      // --- Place crates and barrels near a "camp" area ---
-      const campCenter = { x: -8, z: 8 };
-      crates.forEach((crate, i) => {
-        this.placeSpriteAt(crate, campCenter.x + i * 1.5, campCenter.z, 0.035);
-      });
-      barrels.forEach((barrel, i) => {
-        this.placeSpriteAt(barrel, campCenter.x - 1, campCenter.z + 1.5 + i, 0.035);
-      });
-
-      // --- Place pots/vases ---
-      pots.forEach((pot, i) => {
-        this.placeSpriteAt(pot, campCenter.x + 3 + i * 0.8, campCenter.z + 1, 0.03);
-      });
-
-      // --- Place a door (as if leading to something) ---
-      if (doors.length > 0) {
-        this.placeSpriteAt(doors[0], 0, -18, 0.05);
-      }
-
-      // --- Place misc props (signpost, bench, well) ---
-      misc.forEach((m, i) => {
-        const positions = [
-          { x: -5, z: -5 },
-          { x: 5, z: 5 },
-          { x: -10, z: 0 },
-          { x: 10, z: -10 },
-          { x: 0, z: 10 },
-        ];
-        const pos = positions[i % positions.length];
-        this.placeSpriteAt(m, pos.x, pos.z, 0.035);
-      });
-
-      // --- Place some rocks ---
-      rocks.forEach((rock, i) => {
-        const x = (Math.random() - 0.5) * 35;
-        const z = (Math.random() - 0.5) * 35;
-        this.placeSpriteAt(rock, x, z, 0.03);
-      });
-
-      console.log(`Placed ${this.spriteBillboards.length} sprite props in scene.`);
+      console.log(`Placed ${this.spriteBillboards.length} tree-frame props in scene.`);
     } catch (err) {
       console.warn('Failed to populate sprite props:', err);
     }
   }
 
   /**
-   * Place a single extracted sprite as a billboard mesh at the given position.
+   * Try to discover tree-frame image URLs. Prefer a manifest file if present,
+   * otherwise probe common filename patterns until several consecutive misses.
    */
-  private placeSpriteAt(sprite: ExtractedSprite, x: number, z: number, scale: number = 0.05): void {
-    const width = sprite.width * scale;
-    const height = sprite.height * scale;
+  private async discoverTreeFrameUrls(): Promise<string[]> {
+    const base = '/textures/Texture/Extra/tree sprites/';
+    // Try manifest first
+    try {
+      const res = await fetch(base + 'frames.json');
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list) && list.length > 0) {
+          return list.map((f: string) => base + encodeURIComponent(f));
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    // Probe filename patterns: tree_0..tree_63, tree0..tree63, frame_0..frame_63
+    const patterns = ['tree_', 'tree', 'frame_', 'frame', 'sprite_'];
+    const urls: string[] = [];
+    for (const p of patterns) {
+      let misses = 0;
+      for (let i = 0; i < 64 && misses < 6; i++) {
+        const name = `${p}${i}.png`;
+        const url = base + name;
+        try {
+          const ok = await this.urlExists(url);
+          if (ok) {
+            urls.push(url);
+            misses = 0;
+          } else {
+            misses++;
+          }
+        } catch (e) { misses++; }
+      }
+    }
+
+    // Remove duplicates
+    return Array.from(new Set(urls));
+  }
+
+  private async urlExists(url: string): Promise<boolean> {
+    try {
+      const res = await fetch(url, { method: 'HEAD' });
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  private loadTexture(url: string): Promise<THREE.Texture> {
+    return new Promise((resolve, reject) => {
+      const loader = new THREE.TextureLoader();
+      loader.load(url, (tex) => {
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.LinearMipMapLinearFilter;
+        try { (tex as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
+        resolve(tex);
+      }, undefined, (err) => reject(err));
+    });
+  }
+
+  /**
+   * Place a loaded texture as a Y-locked billboard at the given x/z position.
+   */
+  private placeTextureAt(tex: THREE.Texture, x: number, z: number, scale: number, sourceUrl?: string): void {
+    // Determine size in world units from pixel dimensions and scale
+    const img = tex.image as HTMLImageElement | HTMLCanvasElement | any;
+    const pxW = (img && img.width) ? img.width : 32;
+    const pxH = (img && img.height) ? img.height : 32;
+    const width = pxW * scale;
+    const height = pxH * scale;
 
     const geometry = new THREE.PlaneGeometry(width, height);
+    // Use alpha-tested, non-blended material so depth testing works reliably.
     const material = new THREE.MeshStandardMaterial({
-      map: sprite.texture,
-      transparent: true,
+      map: tex,
+      transparent: false, // avoid blending; we'll use alphaTest for binary transparency
       alphaTest: 0.1,
+      depthTest: true,
+      depthWrite: false, // do not write sprite fragments into depth buffer
       side: THREE.DoubleSide,
       roughness: 0.9,
       metalness: 0.0,
@@ -845,47 +827,252 @@ export class Environment {
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, height / 2, z);
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.userData.type = 'spriteProp';
-    mesh.userData.spriteName = sprite.name;
+    if (sourceUrl) mesh.userData.spriteSource = sourceUrl;
+    // Per-sprite occlusion distance (player within this distance -> draw sprite on top)
+    mesh.userData.occlusionDistance = 3 + Math.random() * 2; // world units
+    mesh.userData.baseScale = 1.0; // Store for fade-scale effect
 
-    // Add a simple shadow blob under the sprite
     const shadowGeo = new THREE.CircleGeometry(width * 0.4, 12);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x000000,
-      transparent: true,
-      opacity: 0.25,
-      depthWrite: false,
-    });
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.08, depthWrite: false });
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(x, 0.02, z);
     shadow.renderOrder = -1;
+    shadow.receiveShadow = false;
     this.propGroup.add(shadow);
-
-    // Put sprite and its shadow onto a dedicated sprite layer so post-processing
-    // effects that rely on scene depth (like Bokeh/DOF) can be skipped.
-    mesh.layers.set(1);
-    shadow.layers.set(1);
+    // Link shadow to mesh for runtime adjustments
+    (mesh.userData as any).shadow = shadow;
 
     this.propGroup.add(mesh);
     this.spriteBillboards.push(mesh);
   }
 
   /**
-   * Update all sprite billboards to face a given camera. Call each frame.
+   * Place a single extracted sprite as a billboard mesh at the given position.
    */
-  updateSpriteBillboards(camera: THREE.Camera): void {
+  private placeSpriteAt(sprite: any, x: number, z: number, scale: number = 0.05): void {
+    const width = (sprite.width || 32) * scale;
+    const height = (sprite.height || 32) * scale;
+
+    const geometry = new THREE.PlaneGeometry(width, height);
+    const material = new THREE.MeshStandardMaterial({
+      map: sprite.texture || null,
+      transparent: false,
+      alphaTest: 0.1,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, height / 2, z);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.userData.type = 'spriteProp';
+    mesh.userData.spriteName = sprite.name || sprite.source || 'unknown';
+    mesh.userData.occlusionDistance = 3 + Math.random() * 2;
+    mesh.userData.baseScale = 1.0; // Store for fade-scale effect
+
+    const shadowGeo = new THREE.CircleGeometry(width * 0.4, 12);
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.10, depthWrite: false });
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(x, 0.02, z);
+    shadow.renderOrder = -1;
+    shadow.receiveShadow = false;
+    this.propGroup.add(shadow);
+    (mesh.userData as any).shadow = shadow;
+
+    this.propGroup.add(mesh);
+    this.spriteBillboards.push(mesh);
+  }
+  // Occlusion configuration
+  private occlusionConfig = {
+    // Layer 1: Fade + Scale + Alpha
+    playerOcclusionRadius: 4.0,      // Distance from player at which sprites fade
+    maxRenderDistance: 55,           // Beyond this, sprites hidden completely
+    fadeStartDistance: 45,           // Begin fading before max distance
+    fadeSpeed: 4.0,                  // Opacity transition speed (lower = smoother)
+    minOpacity: 0.05,                // Minimum opacity when faded (nearly invisible)
+    
+    // Layer 2: Camera Collision - sprites yield to camera space
+    nearCameraFadeDistance: 8.0,     // Sprites closer than this to camera fade aggressively
+    cameraRayFadeRadius: 5.0,        // Width of camera-to-player sightline cone
+    cameraSafeZoneRadius: 3.0,       // Hard fade zone directly around camera
+    
+    // Layer 3: Player Priority - player always visible over canopy
+    blockedOpacity: 0.08,            // Opacity for sprites blocking camera-player sightline
+    playerSightlinePriority: true,   // Enable aggressive sightline fade
+  };
+
+  // Track target opacity for smooth transitions (keyed by mesh uuid)
+  private spriteTargetOpacity: Map<string, number> = new Map();
+
+  /**
+   * Update all sprite billboards to face camera and handle occlusion/visibility.
+   * Implements:
+   * - Y-axis locked billboard rotation
+   * - Camera-ray blocking detection (fades sprites between camera and player)
+   * - Proximity-based transparency (fades sprites close to player)
+   * - Distance-based culling with smooth fade
+   * - Frustum culling for performance
+   */
+  updateSpriteBillboards(camera: THREE.Camera, playerPos?: THREE.Vector3): void {
+    // Build frustum from camera for culling
+    const frustum = new THREE.Frustum();
+    const projScreenMatrix = new THREE.Matrix4();
+    projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projScreenMatrix);
+
+    // Fallback player position if not provided (use camera target as approximation)
+    const playerPosition = playerPos || new THREE.Vector3(0, 0, 0);
+
+    // Camera-to-player ray for blocking detection
+    const cameraPos = camera.position.clone();
+    const rayDir = playerPosition.clone().sub(cameraPos).normalize();
+    const rayLength = cameraPos.distanceTo(playerPosition);
+
     for (const mesh of this.spriteBillboards) {
-      // Y-axis locked billboard: only rotate around Y to face camera
-      const camPos = camera.position.clone();
-      const meshPos = mesh.position.clone();
-      camPos.y = 0;
-      meshPos.y = 0;
-      const dir = camPos.sub(meshPos).normalize();
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const shadow = (mesh.userData as any).shadow as THREE.Mesh | undefined;
+
+      // === Frustum Culling ===
+      // Quick bounding sphere check - skip entirely if outside camera view
+      const boundingSphere = new THREE.Sphere(mesh.position, 3); // Approximate radius
+      if (!frustum.intersectsSphere(boundingSphere)) {
+        mesh.visible = false;
+        if (shadow) shadow.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+
+      // === Y-axis Locked Billboard Rotation ===
+      const camPosFlat = cameraPos.clone();
+      const meshPosFlat = mesh.position.clone();
+      camPosFlat.y = 0;
+      meshPosFlat.y = 0;
+      const dir = camPosFlat.sub(meshPosFlat).normalize();
       const angle = Math.atan2(dir.x, dir.z);
       mesh.rotation.y = angle;
+
+      // === Calculate Target Opacity Based on Multiple Factors ===
+      let targetOpacity = 1.0;
+
+      // 1. Distance-based fade (far sprites fade out)
+      const distToCamera = cameraPos.distanceTo(mesh.position);
+      if (distToCamera > this.occlusionConfig.maxRenderDistance) {
+        targetOpacity = 0;
+      } else if (distToCamera > this.occlusionConfig.fadeStartDistance) {
+        const fadeRange = this.occlusionConfig.maxRenderDistance - this.occlusionConfig.fadeStartDistance;
+        const fadeProgress = (distToCamera - this.occlusionConfig.fadeStartDistance) / fadeRange;
+        targetOpacity = Math.max(0, 1 - fadeProgress);
+      }
+
+      // === LAYER 2: Camera Collision - sprites yield to camera space ===
+      
+      // 2a. Camera Safe Zone - hard fade for sprites too close to camera
+      if (distToCamera < this.occlusionConfig.cameraSafeZoneRadius) {
+        // Inside camera safe zone = nearly invisible
+        targetOpacity = Math.min(targetOpacity, this.occlusionConfig.minOpacity);
+      } else if (distToCamera < this.occlusionConfig.nearCameraFadeDistance) {
+        // Gradual fade as sprites approach camera
+        const nearFade = (distToCamera - this.occlusionConfig.cameraSafeZoneRadius) / 
+                         (this.occlusionConfig.nearCameraFadeDistance - this.occlusionConfig.cameraSafeZoneRadius);
+        targetOpacity = Math.min(targetOpacity, Math.max(this.occlusionConfig.minOpacity, nearFade * nearFade));
+      }
+
+      // === LAYER 3: Player Priority - player always visible over canopy ===
+      
+      // 3a. Proximity-based fade (sprites near player fade to keep player visible)
+      const distToPlayer = mesh.position.distanceTo(playerPosition);
+      const occlusionRadius = mesh.userData.occlusionDistance || this.occlusionConfig.playerOcclusionRadius;
+      if (distToPlayer < occlusionRadius) {
+        const proximityFade = distToPlayer / occlusionRadius;
+        // Use cubic falloff for smoother player visibility zone
+        targetOpacity = Math.min(targetOpacity, Math.max(this.occlusionConfig.minOpacity, proximityFade * proximityFade * proximityFade));
+      }
+
+      // 3b. Camera-ray blocking detection (sprites between camera and player fade)
+      // Player sightline priority: sprites blocking line of sight become nearly invisible
+      if (this.occlusionConfig.playerSightlinePriority) {
+        const distCameraToSprite = cameraPos.distanceTo(mesh.position);
+        if (distCameraToSprite < rayLength && distCameraToSprite > 1) {
+          // Project sprite position onto camera-player ray
+          const toSprite = mesh.position.clone().sub(cameraPos);
+          const projLength = toSprite.dot(rayDir);
+          
+          if (projLength > 0 && projLength < rayLength) {
+            // Point on ray closest to sprite
+            const closestPoint = cameraPos.clone().add(rayDir.clone().multiplyScalar(projLength));
+            const distToRay = mesh.position.distanceTo(closestPoint);
+            
+            if (distToRay < this.occlusionConfig.cameraRayFadeRadius) {
+              // Sprite is blocking the sightline
+              // Depth priority: sprites closer to player (further along ray) fade more
+              const depthRatio = projLength / rayLength; // 0 = near camera, 1 = near player
+              const depthPriority = Math.pow(depthRatio, 0.5); // Sqrt makes near-player sprites fade harder
+              
+              // Combine distance-to-ray with depth priority
+              const blockingFade = (distToRay / this.occlusionConfig.cameraRayFadeRadius);
+              const blockingOpacity = Math.max(
+                this.occlusionConfig.blockedOpacity,
+                blockingFade * (1 - depthPriority * 0.7) // 70% stronger fade near player
+              );
+              targetOpacity = Math.min(targetOpacity, blockingOpacity);
+            }
+          }
+        }
+      }
+
+      // === Smooth Opacity Transition ===
+      const currentOpacity = this.spriteTargetOpacity.get(mesh.uuid) ?? 1.0;
+      // Use exponential lerp for smooth, natural-feeling transitions
+      // Lower values = slower, smoother fade (0.08 = very smooth)
+      const lerpFactor = this.occlusionConfig.fadeSpeed * 0.012;
+      const newOpacity = THREE.MathUtils.lerp(currentOpacity, targetOpacity, lerpFactor);
+      this.spriteTargetOpacity.set(mesh.uuid, newOpacity);
+
+      // === Apply Opacity + Scale for Atmospheric Fade ===
+      if (newOpacity < 0.01) {
+        mesh.visible = false;
+        if (shadow) shadow.visible = false;
+      } else {
+        mesh.visible = true;
+        
+        // Ensure material is transparent for opacity to work
+        if (!mat.transparent) {
+          mat.transparent = true;
+          mat.needsUpdate = true;
+        }
+        mat.opacity = newOpacity;
+
+        // === Scale-down effect: sprites shrink slightly as they fade ===
+        // This creates atmospheric depth instead of binary pop
+        // Full opacity = scale 1.0, faded = scale 0.85 (subtle shrink)
+        const baseScale = mesh.userData.baseScale ?? 1.0;
+        const scaleMultiplier = 0.85 + (0.15 * newOpacity); // 0.85 to 1.0 range
+        mesh.scale.setScalar(baseScale * scaleMultiplier);
+
+        // Adjust render order - faded sprites render behind everything
+        mesh.renderOrder = newOpacity < 0.5 ? -10 : (newOpacity < 0.9 ? -1 : 0);
+
+        // Shadow fades with sprite but disappears faster
+        if (shadow) {
+          shadow.visible = newOpacity > 0.3;
+          const shadowMat = shadow.material as THREE.MeshBasicMaterial;
+          if (shadowMat.opacity !== undefined) {
+            // Shadow fades faster than sprite for cleaner look
+            shadowMat.opacity = Math.min(0.08, 0.08 * Math.pow(newOpacity, 2));
+          }
+          // Shadow also scales down
+          shadow.scale.setScalar(scaleMultiplier);
+        }
+      }
     }
   }
 }

@@ -38,6 +38,7 @@ class Game {
   // Game objects
   player: DirectionalAnimatedSprite;
   enemies: BillboardSprite[] = [];
+  skySphere: THREE.Mesh | null = null;
   
   // Input state
   keys: { [key: string]: boolean } = {};
@@ -62,9 +63,13 @@ class Game {
   // Dash particle effects
   dashParticles: THREE.Points | null = null;
   dashParticleVelocities: THREE.Vector3[] = [];
+  // Enemy hit particle effects (explosion when dashed into)
+  enemyHitEffects: Array<{ points: THREE.Points; velocities: THREE.Vector3[]; age: number; lifetime: number }> = [];
 
   // Audio
-  bgMusic: THREE.Audio | null = null;
+  bgMusicPrimary: THREE.Audio | null = null;
+  bgMusicSecondary: THREE.Audio | null = null;
+  private bgMusicIndex = 0; // 0 = primary, 1 = secondary
 
   // Physics
   playerVelocityY = 0;
@@ -77,8 +82,73 @@ class Game {
   constructor() {
     // Scene
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x252530);
-    this.scene.fog = new THREE.Fog(0x252530, 30, 80);
+    // Default fallback background/fog color
+    const fallbackBg = new THREE.Color(0x252530);
+    this.scene.background = fallbackBg;
+    this.scene.fog = new THREE.Fog(fallbackBg.getHex(), 30, 80);
+
+    // Try to load a clouds backdrop image and also create a distant sky-sphere.
+    const texLoader = new THREE.TextureLoader();
+    // Try known cloud image paths (prefer provided background file)
+    texLoader.load(
+      '/textures/backgrounds/Clouds-Background.jpg',
+      (tex) => {
+        try { (tex as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
+        // Create a padded canvas (3x width) to tile horizontally and avoid visible seam edges
+        try {
+          const img = tex.image as HTMLImageElement | HTMLCanvasElement | any;
+          if (img && img.width && img.height) {
+            const w = img.width;
+            const h = img.height;
+            const canvas = document.createElement('canvas');
+            canvas.width = w * 3;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d')!;
+            // draw three copies side-by-side so the center copy has matching neighbors
+            ctx.drawImage(img, 0, 0, w, h);
+            ctx.drawImage(img, w, 0, w, h);
+            ctx.drawImage(img, w * 2, 0, w, h);
+
+            const wrappedTex = new THREE.CanvasTexture(canvas);
+            wrappedTex.wrapS = THREE.RepeatWrapping;
+            wrappedTex.wrapT = THREE.ClampToEdgeWrapping;
+            wrappedTex.repeat.set(1 / 3, 1);
+            wrappedTex.offset.set(1 / 3, 0);
+            try { (wrappedTex as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
+
+            // Use the wrapped texture as the scene background and as a sky dome
+            this.scene.background = wrappedTex;
+            this.scene.fog = new THREE.Fog(0x87ceeb, 40, 100);
+
+            const skyGeo = new THREE.SphereGeometry(180, 32, 32);
+            const skyMat = new THREE.MeshBasicMaterial({ map: wrappedTex, side: THREE.BackSide });
+            const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+            skyMesh.name = 'sky_sphere';
+            skyMesh.frustumCulled = false;
+            this.scene.add(skyMesh);
+            this.skySphere = skyMesh;
+            return;
+          }
+        } catch (e) {
+          console.warn('Failed to create wrapped sky texture, falling back to raw texture:', e);
+        }
+
+        // Fallback: use raw texture if wrapping failed
+        this.scene.background = tex;
+        this.scene.fog = new THREE.Fog(0x87ceeb, 40, 100);
+      },
+      undefined,
+      (err) => {
+        console.warn('Clouds background not found — generating procedural sky.');
+        try {
+          const ptex = this.createProceduralSky(1024, 512);
+          this.scene.background = ptex;
+          this.scene.fog = new THREE.Fog(0x87ceeb, 40, 100);
+        } catch (e) {
+          console.warn('Failed to create procedural sky:', e);
+        }
+      }
+    );
     
     // Renderer
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -87,8 +157,8 @@ class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    // Boost exposure slightly for brighter scene
-    this.renderer.toneMappingExposure = 2.0;
+    // Slightly increased exposure for brighter overall image
+    this.renderer.toneMappingExposure = 1.15;
     document.body.appendChild(this.renderer.domElement);
     
     // Clock
@@ -119,40 +189,126 @@ class Game {
     try {
       const listener = new THREE.AudioListener();
       this.dioramaCamera.camera.add(listener);
-      const bg = new THREE.Audio(listener);
       const audioLoader = new THREE.AudioLoader();
-      audioLoader.load('/sounds/music/theme1.wav', (buffer) => {
-        try {
-          bg.setBuffer(buffer);
-          bg.setLoop(true);
-          bg.setVolume(0.45);
-          this.bgMusic = bg;
 
-          // If AudioContext is already running, play immediately. Otherwise wait for user gesture.
+      const loadBuffer = (url: string) => new Promise<AudioBuffer>((resolve, reject) => {
+        audioLoader.load(url, resolve, undefined, reject);
+      });
+
+      // Load primary and secondary tracks, then play them sequentially (no overlap)
+      Promise.all([
+        loadBuffer('/sounds/music/Medieval_exploration.wav'),
+        loadBuffer('/sounds/music/medieval_creepy_exploration.wav')
+      ]).then(([buf1, buf2]) => {
+        try {
+          const bg1 = new THREE.Audio(listener);
+          const bg2 = new THREE.Audio(listener);
+          bg1.setBuffer(buf1);
+          bg2.setBuffer(buf2);
+          // We'll handle looping by queueing tracks one after another; disable internal loop
+          bg1.setLoop(false);
+          bg2.setLoop(false);
+          // Use the reduced volume we set earlier
+          bg1.setVolume(0.165);
+          bg2.setVolume(0.165);
+
+          this.bgMusicPrimary = bg1;
+          this.bgMusicSecondary = bg2;
+
           const ctx = (listener as any).context as AudioContext;
-          const tryPlay = () => {
-            if (ctx && ctx.state === 'suspended') {
-              // resume on first user interaction
-              const resumeHandler = () => {
-                ctx.resume().then(() => {
-                  try { if (!bg.isPlaying) bg.play(); } catch (e) { console.warn('Play failed after resume', e); }
-                }).catch((err) => console.warn('AudioContext resume failed:', err));
-                window.removeEventListener('pointerdown', resumeHandler);
-                window.removeEventListener('keydown', resumeHandler);
-              };
-              window.addEventListener('pointerdown', resumeHandler, { once: true });
-              window.addEventListener('keydown', resumeHandler, { once: true });
-            } else {
-              try { bg.play(); } catch (e) { console.warn('bg.play() failed:', e); }
+
+          // Smooth crossfade implementation
+          const crossfadeSeconds = 1.2; // duration of crossfade
+          const targetVolume = 0.165;
+
+          const getGain = (aud: THREE.Audio | null) => {
+            try {
+              return (aud as any).getOutput() as GainNode;
+            } catch (e) {
+              return null;
             }
           };
 
-          tryPlay();
+          const playWithCrossfade = (current: THREE.Audio, currentBuf: AudioBuffer, next: THREE.Audio, nextBuf: AudioBuffer) => {
+            const ctx = (listener as any).context as AudioContext;
+            const now = ctx.currentTime;
+
+            const curOut = getGain(current);
+            const nextOut = getGain(next);
+
+            // Ensure next starts muted and scheduled to play slightly before current ends
+            if (nextOut) {
+              try { nextOut.gain.cancelScheduledValues(now); } catch (e) {}
+              nextOut.gain.setValueAtTime(0, now);
+            }
+
+            // Start current immediately
+            try { current.play(); } catch (e) { console.warn('bg.play() failed:', e); }
+            if (curOut) {
+              try { curOut.gain.cancelScheduledValues(now); } catch (e) {}
+              curOut.gain.setValueAtTime(0, now);
+              curOut.gain.linearRampToValueAtTime(targetVolume, now + 0.25);
+            }
+
+            // Schedule crossfade
+            const curDuration = currentBuf.duration || 0;
+            const scheduleDelay = Math.max(0, (curDuration - crossfadeSeconds) * 1000);
+            const crossfadeTimer = window.setTimeout(() => {
+              // Start next muted then ramp
+              try { next.play(); } catch (e) { console.warn('bg.play() failed:', e); }
+              const tNow = ctx.currentTime;
+              if (nextOut) {
+                nextOut.gain.cancelScheduledValues(tNow);
+                nextOut.gain.setValueAtTime(0, tNow);
+                nextOut.gain.linearRampToValueAtTime(targetVolume, tNow + crossfadeSeconds);
+              }
+              if (curOut) {
+                curOut.gain.cancelScheduledValues(tNow);
+                curOut.gain.setValueAtTime(targetVolume, tNow);
+                curOut.gain.linearRampToValueAtTime(0, tNow + crossfadeSeconds);
+              }
+
+              // Stop current after crossfade completes
+              window.setTimeout(() => {
+                try { current.stop(); } catch (e) { /* ignore */ }
+                // swap roles and continue sequence
+                this.bgMusicIndex = (this.bgMusicIndex + 1) % 2;
+                // recursively schedule next crossfade
+                const nextIdx = this.bgMusicIndex;
+                const curAud = nextIdx === 0 ? this.bgMusicPrimary! : this.bgMusicSecondary!;
+                const nextAud = nextIdx === 0 ? this.bgMusicSecondary! : this.bgMusicPrimary!;
+                const curBuf = nextIdx === 0 ? buf1 : buf2;
+                const nextBuf = nextIdx === 0 ? buf2 : buf1;
+                playWithCrossfade(curAud, curBuf, nextAud, nextBuf);
+              }, crossfadeSeconds * 1000 + 40);
+            }, scheduleDelay);
+          };
+
+          const startSequence = () => {
+            this.bgMusicIndex = 0;
+            const first = this.bgMusicPrimary!;
+            const second = this.bgMusicSecondary!;
+            playWithCrossfade(first, buf1, second, buf2);
+          };
+
+          if (ctx && ctx.state === 'suspended') {
+            const resumeHandler = () => {
+              ctx.resume().then(() => {
+                startSequence();
+              }).catch((err) => console.warn('AudioContext resume failed:', err));
+              window.removeEventListener('pointerdown', resumeHandler);
+              window.removeEventListener('keydown', resumeHandler);
+            };
+            window.addEventListener('pointerdown', resumeHandler, { once: true });
+            window.addEventListener('keydown', resumeHandler, { once: true });
+          } else {
+            startSequence();
+          }
         } catch (err) {
           console.warn('Failed to prepare background music:', err);
         }
-      }, undefined, (err) => {
-        console.warn('Failed to load background music:', err);
+      }).catch((err) => {
+        console.warn('Failed to load background music buffers:', err);
       });
     } catch (e) {
       console.warn('Audio system not available:', e);
@@ -212,6 +368,62 @@ class Game {
     this.animate();
   }
 
+  /**
+   * Create a procedural cloud texture using a 2D canvas. Returns a CanvasTexture.
+   */
+  private createProceduralSky(width: number = 1024, height: number = 512): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
+
+    // Sky gradient
+    const g = ctx.createLinearGradient(0, 0, 0, height);
+    g.addColorStop(0, '#4db8ff');
+    g.addColorStop(0.6, '#82d4ff');
+    g.addColorStop(1, '#bfe9ff');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+
+    // Draw stylized cloud blobs
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.95;
+    const drawCloud = (cx: number, cy: number, scale: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rx = (Math.cos(i) + 1) * 12 * scale * (0.6 + Math.random() * 0.8);
+        const ry = (Math.sin(i) + 1) * 8 * scale * (0.6 + Math.random() * 0.8);
+        const x = cx + (Math.random() - 0.5) * 40 * scale + rx * Math.cos(i);
+        const y = cy + (Math.random() - 0.5) * 20 * scale + ry * Math.sin(i);
+        ctx.moveTo(x, y);
+        ctx.arc(x, y, 12 * scale * (0.8 + Math.random() * 0.5), 0, Math.PI * 2);
+      }
+      ctx.fill();
+    };
+
+    // Layer several clouds across the sky
+    for (let y = 0; y < 5; y++) {
+      for (let i = 0; i < 6; i++) {
+        const cx = (i / 6) * width + (Math.random() - 0.5) * 120;
+        const cy = (y / 5) * (height * 0.5) + 30 + (Math.random() - 0.5) * 40;
+        const scale = 0.8 + Math.random() * 1.6;
+        drawCloud(cx, cy, scale);
+      }
+    }
+
+    // Soft blur to smooth pixel edges (cheap way)
+    // We'll paint a semi-transparent white rectangle with slight globalAlpha to soften
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(255,255,255,0.02)';
+    ctx.fillRect(0, 0, width, height);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipMapLinearFilter;
+    try { (tex as any).encoding = (THREE as any).sRGBEncoding || THREE.LinearEncoding; } catch (e) { /* ignore */ }
+    return tex;
+  }
+
   /** Attempt a dodge: consumes a charge and teleports the player in a direction. */
   tryDodge(): void {
     if (this.dodgeCharges <= 0) return;
@@ -269,48 +481,159 @@ class Game {
     const renderPass = new RenderPass(this.scene, this.dioramaCamera.camera);
     composer.addPass(renderPass);
     
-    // Bloom for that HD-2D glow
+    // ============================================
+    // OCTOPATH TRAVELER 2 HD-2D POST-PROCESSING
+    // ============================================
+    
+    // 1. BLOOM - Warm, soft HD-2D glow (signature look)
+    // Octopath uses a warm, diffuse bloom that makes light sources feel magical
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.9,  // strength (boosted for nicer glow)
-      0.8,  // radius
-      0.75  // threshold
+      0.35,   // strength - subtle but present (OT2 is subtle)
+      0.6,    // radius - wider for soft diffusion
+      0.82    // threshold - only bright areas bloom
     );
     composer.addPass(bloomPass);
     
-    // Depth of field (Bokeh) - the signature Octopath look
+    // 2. DEPTH OF FIELD - Tilt-shift miniature effect (signature Octopath look)
+    // Creates that diorama/toybox feel with shallow depth
     const bokehPass = new BokehPass(this.scene, this.dioramaCamera.camera, {
-      focus: 15,      // initial focus distance (will be updated each frame)
-      aperture: 0.0006, // slightly stronger aperture for subtle DOF
-      maxblur: 0.006   // max blur amount
+      focus: 12,        // Focus on player area
+      aperture: 0.00012, // Much more subtle blur
+      maxblur: 0.0015    // Reduced blur intensity
     });
     this.bokehPass = bokehPass;
     composer.addPass(this.bokehPass);
 
-    // Subtle film/grain and scanline for stylistic HD-2D look
-    const filmPass = new FilmPass(0.02, 0.002, 648, false);
-    composer.addPass(filmPass);
+    // VIGNETTE REMOVED - user preference
 
-    // Brightness/contrast shader - simple exposure boost
-    const BrightnessContrastShader = {
+    // 4. HD-2D COLOR GRADING - Warm midtones, rich shadows, soft highlights
+    // This creates the painterly, storybook aesthetic
+    const HD2DColorShader = {
       uniforms: {
         tDiffuse: { value: null },
-        brightness: { value: 0.08 },
-        contrast: { value: 1.05 }
+        brightness: { value: 0.02 },
+        contrast: { value: 1.08 },
+        saturation: { value: 1.04 },
+        // Warm color shift (slight orange/gold in midtones)
+        warmth: { value: 0.08 },
+        // Shadow tint (slightly blue/purple for depth)
+        shadowTint: { value: new THREE.Vector3(0.02, 0.0, 0.04) }
       },
-      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
-      fragmentShader: `uniform sampler2D tDiffuse; uniform float brightness; uniform float contrast; varying vec2 vUv;
-      void main() {
-        vec4 color = texture2D(tDiffuse, vUv);
-        color.rgb += brightness;
-        color.rgb = (color.rgb - 0.5) * contrast + 0.5;
-        gl_FragColor = color;
-      }`
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float brightness;
+        uniform float contrast;
+        uniform float saturation;
+        uniform float warmth;
+        uniform vec3 shadowTint;
+        varying vec2 vUv;
+        
+        void main() {
+          vec4 color = texture2D(tDiffuse, vUv);
+          
+          // Brightness
+          color.rgb += brightness;
+          
+          // Contrast (centered on 0.5)
+          color.rgb = (color.rgb - 0.5) * contrast + 0.5;
+          
+          // Saturation
+          float luminance = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+          color.rgb = mix(vec3(luminance), color.rgb, saturation);
+          
+          // HD-2D Warmth - add golden tones to midtones
+          float midtoneMask = 1.0 - abs(luminance - 0.5) * 2.0;
+          color.r += warmth * midtoneMask;
+          color.g += warmth * 0.6 * midtoneMask;
+          
+          // Shadow tint - add subtle color to dark areas
+          float shadowMask = 1.0 - smoothstep(0.0, 0.4, luminance);
+          color.rgb += shadowTint * shadowMask;
+          
+          // Soft highlight roll-off (prevents harsh whites)
+          color.rgb = mix(color.rgb, smoothstep(0.0, 1.1, color.rgb), 0.15);
+          
+          gl_FragColor = vec4(clamp(color.rgb, 0.0, 1.0), color.a);
+        }
+      `
     };
-    const bcPass = new ShaderPass(BrightnessContrastShader as any);
-    composer.addPass(bcPass);
+    const colorGradePass = new ShaderPass(HD2DColorShader as any);
+    composer.addPass(colorGradePass);
 
-    // FXAA anti-aliasing for cleaner edges
+    // 5. SUBTLE FILM GRAIN - Adds texture and life to the image
+    const FilmGrainShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        time: { value: 0 },
+        intensity: { value: 0.035 }  // Very subtle grain
+      },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float time;
+        uniform float intensity;
+        varying vec2 vUv;
+        
+        float random(vec2 co) {
+          return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        }
+        
+        void main() {
+          vec4 color = texture2D(tDiffuse, vUv);
+          
+          // Animated grain
+          float grain = random(vUv + time * 0.01) * 2.0 - 1.0;
+          
+          // Apply grain more to midtones, less to highlights/shadows
+          float luminance = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+          float grainMask = 1.0 - abs(luminance - 0.5) * 1.5;
+          
+          color.rgb += grain * intensity * grainMask;
+          
+          gl_FragColor = color;
+        }
+      `
+    };
+    const grainPass = new ShaderPass(FilmGrainShader as any);
+    (grainPass as any).filmGrainUniforms = grainPass.uniforms;
+    composer.addPass(grainPass);
+    
+    // Store grain pass for time updates
+    (this as any).grainPass = grainPass;
+
+    // 6. CHROMATIC ABERRATION - Very subtle color fringing at edges
+    const ChromaticAberrationShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        amount: { value: 0.0008 }  // Very subtle
+      },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float amount;
+        varying vec2 vUv;
+        
+        void main() {
+          vec2 direction = vUv - vec2(0.5);
+          float dist = length(direction);
+          vec2 offset = direction * dist * amount;
+          
+          vec4 color;
+          color.r = texture2D(tDiffuse, vUv + offset).r;
+          color.g = texture2D(tDiffuse, vUv).g;
+          color.b = texture2D(tDiffuse, vUv - offset).b;
+          color.a = 1.0;
+          
+          gl_FragColor = color;
+        }
+      `
+    };
+    const chromaPass = new ShaderPass(ChromaticAberrationShader as any);
+    composer.addPass(chromaPass);
+
+    // 7. FXAA - Anti-aliasing for clean edges (last pass)
     const fxaaPass = new ShaderPass(FXAAShader as any);
     const pixelRatio = this.renderer.getPixelRatio();
     fxaaPass.material.uniforms['resolution'].value.x = 1 / (window.innerWidth * pixelRatio);
@@ -429,10 +752,7 @@ class Game {
       moveZ = (moveZ / length) * baseMoveSpeed * sprintMul;
     }
 
-    // Jump input
-    if (this.keys['Space']) {
-      this.tryJump();
-    }
+    // Jump removed from Space - Space is now exclusively for dash
 
     // Apply gravity
     this.playerVelocityY += this.gravity * deltaTime;
@@ -508,6 +828,12 @@ class Game {
     this.dioramaCamera.setTarget(playerPos.x, playerPos.z, neckHeight);
     this.dioramaCamera.update(deltaTime);
     
+    // Move sky sphere with camera to create infinite background effect
+    if (this.skySphere) {
+      this.skySphere.position.copy(this.dioramaCamera.camera.position);
+    }
+    
+    // 
     // Update dash movement if active (smooth, non-instant)
     if (this.dashTimeLeft > 0) {
       const move = this.dashVelocity.clone().multiplyScalar(deltaTime);
@@ -531,11 +857,13 @@ class Game {
     if (this.bokehPass && (this.bokehPass as any).materialBokeh && (this.bokehPass as any).materialBokeh.uniforms) {
       const camera = this.dioramaCamera.camera;
       const focusTarget = new THREE.Vector3(playerPos.x, playerPos.y + 1.0, playerPos.z);
-      const desiredFocus = camera.position.distanceTo(focusTarget);
+      // Compute desired focus and clamp to reasonable bounds to avoid extreme blur
+      let desiredFocus = camera.position.distanceTo(focusTarget);
+      desiredFocus = Math.max(3, Math.min(40, desiredFocus));
       const uniforms = (this.bokehPass as any).materialBokeh.uniforms;
-      // Smoothly interpolate focus to avoid popping when camera moves
+      // Smoothly interpolate focus to avoid popping when camera moves (slower smoothing)
       const current = uniforms.focus.value || desiredFocus;
-      uniforms.focus.value = THREE.MathUtils.lerp(current, desiredFocus, 0.12);
+      uniforms.focus.value = THREE.MathUtils.lerp(current, desiredFocus, 0.06);
     }
     
     // Set sprite direction based on WASD input (before update)
@@ -549,28 +877,109 @@ class Game {
     this.player.update(deltaTime);
     this.enemies.forEach(enemy => enemy.update(deltaTime));
     
-    // Update environment sprite billboards to face camera
-    this.environment.updateSpriteBillboards(this.dioramaCamera.camera);
+    // Update environment sprite billboards to face camera and handle occlusion
+    const playerPosVec = new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z);
+    this.environment.updateSpriteBillboards(this.dioramaCamera.camera, playerPosVec);
     
     // Simple enemy "AI" - slowly move toward player
+    this.enemies.forEach(enemy => {
+      const enemyPos = enemy.getPosition();
+      // If enemy has active knockback, apply that instead of AI movement
+      const kb = (enemy.mesh.userData && (enemy.mesh.userData as any).knockback) as any | undefined;
+      if (kb && kb.timeLeft > 0) {
+        // Move enemy according to knockback velocity
+        const moveX = kb.vx * deltaTime;
+        const moveZ = kb.vz * deltaTime;
+        enemy.setPosition(enemyPos.x + moveX, enemyPos.y, enemyPos.z + moveZ);
+        // Dampen velocity and reduce time
+        kb.vx *= 0.88;
+        kb.vz *= 0.88;
+        kb.timeLeft -= deltaTime;
+        if (kb.timeLeft <= 0) {
+          delete (enemy.mesh.userData as any).knockback;
+        }
+      } else {
+        const dx = playerPos.x - enemyPos.x;
+        const dz = playerPos.z - enemyPos.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > 2) {
+          const speed = 1.5 * deltaTime;
+          enemy.setPosition(
+            enemyPos.x + (dx / dist) * speed,
+            enemyPos.y,
+            enemyPos.z + (dz / dist) * speed
+          );
+        }
+      }
+    });
+
+    // Collision: simple circular colliders between player and enemies
+    // Uses a small ground-plane radius derived from sprite width to separate overlaps
+    const playerRadius = Math.max(0.30, this.player.config.width! * 0.45);
+    const now = performance.now();
     this.enemies.forEach(enemy => {
       const enemyPos = enemy.getPosition();
       const dx = playerPos.x - enemyPos.x;
       const dz = playerPos.z - enemyPos.z;
       const dist = Math.sqrt(dx * dx + dz * dz);
-      
-      if (dist > 2) {
-        const speed = 1.5 * deltaTime;
-        enemy.setPosition(
-          enemyPos.x + (dx / dist) * speed,
-          enemyPos.y,
-          enemyPos.z + (dz / dist) * speed
-        );
+      const enemyRadius = Math.max(0.35, (enemy.config.width || 1) * 0.6);
+
+      const minDist = playerRadius + enemyRadius;
+      if (dist < minDist && dist > 0.0001) {
+        const overlap = minDist - dist;
+        const nx = dx / dist;
+        const nz = dz / dist;
+
+        if (this.isDashing) {
+          // Player is charging into the enemy -> launch enemy away
+          const flyDistance = 3.6; // how far enemy will be launched in units (stronger)
+          const knockbackDuration = 0.6; // seconds over which knockback applies
+          // Set initial knockback velocity on the enemy mesh userData (away from player)
+          (enemy.mesh.userData as any).knockback = {
+            vx: -nx * (flyDistance / Math.max(0.001, knockbackDuration)),
+            vz: -nz * (flyDistance / Math.max(0.001, knockbackDuration)),
+            timeLeft: knockbackDuration
+          };
+
+          // Spawn hit particles at enemy location
+          this.spawnEnemyHitEffect(enemyPos.x, enemyPos.y + 0.6, enemyPos.z);
+
+          // Small camera shake for impact if available
+          if ((this.dioramaCamera as any).addShake) {
+            (this.dioramaCamera as any).addShake(0.6, 0.25);
+          }
+
+          // Optionally bounce the player slightly forward (retain dash state)
+          // Nudge player a small amount so they pass through the enemy
+          this.player.setPosition(playerPos.x + nx * 0.08, playerPos.y, playerPos.z + nz * 0.08);
+        } else {
+          // Non-dashing collision: separation behavior (push player out)
+          const pushX = nx * overlap;
+          const pushZ = nz * overlap;
+          const newPlayerX = playerPos.x + pushX;
+          const newPlayerZ = playerPos.z + pushZ;
+          const groundY = this.getGroundHeight(newPlayerX, newPlayerZ);
+          this.player.setPosition(newPlayerX, Math.max(playerPos.y, groundY), newPlayerZ);
+
+          // Minor reactive nudge to enemy so they don't stick
+          const kb = 0.12;
+          enemy.setPosition(enemyPos.x - nx * kb, enemyPos.y, enemyPos.z - nz * kb);
+
+          // Cancel dash if it was active
+          if (this.isDashing) {
+            this.isDashing = false;
+            this.dashTimeLeft = 0;
+            this.dashVelocity.set(0, 0, 0);
+            this.player.setDashing(false);
+          }
+        }
       }
     });
     
     // Update dash particles
     this.updateDashParticles(deltaTime);
+    // Update enemy hit effects (particle bursts)
+    this.updateEnemyHitEffects(deltaTime);
   }
 
     /** Create a simple spawn menu overlay (hidden by default) */
@@ -729,6 +1138,71 @@ class Game {
     this.scene.add(this.dashParticles);
   }
 
+  /** Spawn a short-lived hit particle effect when an enemy is struck */
+  spawnEnemyHitEffect(x: number, y: number, z: number): void {
+    const particleCount = 22;
+    const positions = new Float32Array(particleCount * 3);
+    const velocities: THREE.Vector3[] = [];
+
+    for (let i = 0; i < particleCount; i++) {
+      positions[i * 3] = x + (Math.random() - 0.5) * 0.2;
+      positions[i * 3 + 1] = y + Math.random() * 0.4;
+      positions[i * 3 + 2] = z + (Math.random() - 0.5) * 0.2;
+
+      // Velocity outward + a bit upwards
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.8 + Math.random() * 1.2;
+      velocities.push(new THREE.Vector3(Math.cos(angle) * speed, 0.9 + Math.random() * 1.0, Math.sin(angle) * speed));
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const material = new THREE.PointsMaterial({
+      color: 0xffb366,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.98,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+
+    const points = new THREE.Points(geometry, material);
+    points.userData.age = 0;
+    this.scene.add(points);
+    this.enemyHitEffects.push({ points, velocities, age: 0, lifetime: 0.8 });
+  }
+
+  updateEnemyHitEffects(deltaTime: number): void {
+    for (let i = this.enemyHitEffects.length - 1; i >= 0; i--) {
+      const effect = this.enemyHitEffects[i];
+      effect.age += deltaTime;
+      const positions = effect.points.geometry.attributes.position.array as Float32Array;
+
+      for (let p = 0; p < effect.velocities.length; p++) {
+        const v = effect.velocities[p];
+        positions[p * 3] += v.x * deltaTime;
+        positions[p * 3 + 1] += v.y * deltaTime;
+        positions[p * 3 + 2] += v.z * deltaTime;
+
+        // Apply gravity and damping
+        v.y -= 2.4 * deltaTime;
+        v.multiplyScalar(0.96);
+      }
+
+      (effect.points.geometry.attributes.position as any).needsUpdate = true;
+      const mat = effect.points.material as THREE.PointsMaterial;
+      mat.opacity = Math.max(0, 1 - effect.age / effect.lifetime);
+
+      if (effect.age >= effect.lifetime) {
+        this.scene.remove(effect.points);
+        effect.points.geometry.dispose();
+        (effect.points.material as THREE.Material).dispose();
+        this.enemyHitEffects.splice(i, 1);
+      }
+    }
+  }
+
   /** Update dash particles */
   updateDashParticles(deltaTime: number): void {
     if (!this.dashParticles) return;
@@ -778,24 +1252,13 @@ class Game {
     if (this.levelEditor.isActive()) {
       this.renderer.render(this.scene, this.levelEditor.getActiveCamera());
     } else {
-      // Render with post-processing using game camera but exclude sprite layer (1)
-      // to avoid DOF/bokeh artifacts around sprite alpha edges. We'll render
-      // the scene (layer 0) through the composer, then overlay sprites (layer 1)
-      // without post-processing.
-
-      // Ensure camera renders only layer 0 for composer passes
-      this.dioramaCamera.camera.layers.set(0);
+      // Update film grain time for animated effect
+      const grainPass = (this as any).grainPass;
+      if (grainPass && grainPass.uniforms && grainPass.uniforms.time) {
+        grainPass.uniforms.time.value = performance.now() * 0.001;
+      }
+      // Render with post-processing using game camera
       this.composer.render();
-
-      // Now render sprite layer on top without post-processing
-      this.dioramaCamera.camera.layers.set(1);
-      const prevAutoClear = this.renderer.autoClear;
-      this.renderer.autoClear = false; // keep composer result
-      this.renderer.render(this.scene, this.dioramaCamera.camera);
-      this.renderer.autoClear = prevAutoClear;
-
-      // Reset camera layer to 0 for next frame
-      this.dioramaCamera.camera.layers.set(0);
     }
   };
 

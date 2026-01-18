@@ -21,6 +21,8 @@ export interface DirectionalSpriteConfig {
   runSpeedThreshold?: number;
   groundOffset?: number; // Vertical offset to adjust sprite height above ground
   label?: string;
+  // Multiplier applied to `frameRate` when in `dash` state. <1 slows, >1 speeds.
+  dashFrameRateMultiplier?: number;
 }
 
 interface DirectionalTextures {
@@ -40,6 +42,7 @@ const DEFAULT_CONFIG: DirectionalSpriteConfig = {
   runSpeedThreshold: 8.0,
   groundOffset: 0,
   label: "directional_sprite",
+  dashFrameRateMultiplier: 0.5,
 };
 
 export class DirectionalAnimatedSprite {
@@ -509,14 +512,16 @@ export class DirectionalAnimatedSprite {
     let totalFramesForState = this.totalFrames;
 
     if (this.currentState === "dash") {
-      // Dash has 4 frames in 2x2 grid, play fast
-      effectiveFrameRate = frameRate! * 2.0;
+      // Dash has 4 frames in 2x2 grid. Use configurable multiplier so we can slow it for debugging.
+      const mult = this.config.dashFrameRateMultiplier ?? 1.0;
+      effectiveFrameRate = frameRate! * mult;
       totalFramesForState = 4;
     } else if (this.currentState === "run") {
       effectiveFrameRate = frameRate! * 1.5;
     } else if (this.currentState === "idle") {
       effectiveFrameRate = frameRate! * 0.8;
     }
+
 
     this.frameTime += deltaTime;
 
@@ -554,6 +559,14 @@ export class DirectionalAnimatedSprite {
     if (this.shadow) {
       this.shadow.scale.set(scale, scale, 1);
     }
+  }
+
+  /**
+   * Adjust dash frame-rate multiplier at runtime.
+   * Values <1 slow the dash animation; values >1 speed it up.
+   */
+  setDashFrameRateMultiplier(mult: number): void {
+    this.config.dashFrameRateMultiplier = mult;
   }
 
   destroy(scene: THREE.Scene): void {
